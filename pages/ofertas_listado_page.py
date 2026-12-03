@@ -73,10 +73,20 @@ class OfertasListadoPage:
         )
 
     def esperar_tarjeta_cliente(self, nombre_cliente: str, estatus_texto: str = "Sin estatus", timeout: int = 20):
-        """Espera hasta que la tarjeta del cliente buscado aparezca en el listado filtrado."""
-        return self.wait_until_visible(
-            self._locator_tarjeta(nombre_cliente, estatus_texto), timeout=timeout
-        )
+        """
+        Espera hasta que la tarjeta del cliente buscado aparezca en el listado. El front pinta las
+        tarjetas por tramos al hacer scroll (y el buscador no siempre filtra), así que si aún no está
+        se baja la página para que cargue el resto.
+        """
+        locator = self._locator_tarjeta(nombre_cliente, estatus_texto)
+        fin = time.time() + timeout
+        while time.time() < fin:
+            for e in self.driver.find_elements(*locator):
+                if e.is_displayed():
+                    return self.wait_until_visible(locator, timeout=5)
+            self.driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
+            time.sleep(1)
+        return self.wait_until_visible(locator, timeout=5)
 
     def click_tarjeta_cliente(self, nombre_cliente: str, estatus_texto: str = "Sin estatus") -> None:
         """
