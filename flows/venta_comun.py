@@ -13,7 +13,7 @@ from config.settings import Settings
 from pages.login_page import LoginPage
 from pages.legalario_page import LegalarioPage
 from pages.prestamo_personal_page import PrestamoPersonalPage
-from services.network_interceptor import NetworkInterceptor
+from services.network_interceptor import NetworkInterceptor, OtpLegalarioError, sanear_texto
 from utils.allure_utils import take_step_screenshot
 from utils.birthdate_allocator import BirthdateAllocator
 from utils.progress import Progress
@@ -756,7 +756,10 @@ def flujo_beneficiario_a_finalizar(
 
     with allure.step("Enviar SMS Legalario y esperar inputs OTP"):
         time.sleep(3)  # dejar que la pantalla termine de cargar antes del primer click
-        interceptor.activar_redireccion_send_code()
+        # El SDK envía el SMS por send-code-new, que no devuelve el código; la redirección lo manda por
+        # send-code (mismo SMS, con código). Se puede apagar en Ajustes si Legalario lo arregla.
+        if Settings.LEGALARIO_OTP_REDIRECCION:
+            interceptor.activar_redireccion_send_code()
         _otp_visible = False
         for _intento in range(1, 4):
             interceptor.clear_last_legalario_otp_response()
@@ -770,13 +773,15 @@ def flujo_beneficiario_a_finalizar(
                 ):
                     _otp_visible = True
                     break
+                if interceptor.error_envio_otp():
+                    break  # el envío ya falló (429, 404, red…): volver a pulsar solo generaría otro código
                 if (
                     time.time() - _inicio_click >= OTP_CLICK_PERDIDO_TRAS
                     and len(_send_code_capturados()) == _envios_antes
                 ):
                     break  # no salió send-code: el click se perdió
                 time.sleep(1)
-            if _otp_visible:
+            if _otp_visible or interceptor.error_envio_otp():
                 break
             _vistos = len(_send_code_capturados()) - _envios_antes
             print(
@@ -790,31 +795,25 @@ def flujo_beneficiario_a_finalizar(
             ]
             print(f"send-code capturados ({len(_envios)}): {_envios}")
             take_step_screenshot(driver, "enviar_sms_sin_inputs_otp", force=True)
+            _fallo_envio = interceptor.error_envio_otp()
+            if _fallo_envio:
+                raise AssertionError(f"Falló el envío del SMS de Legalario: {_fallo_envio}") from _fallo_envio
         assert _otp_visible, (
             "No aparecieron los inputs OTP de Legalario tras 3 clicks en 'Enviar SMS'"
             + ("" if _otp_visible else f" (send-code: {_envios})")
         )
 
     with allure.step("Obtener OTP Legalario"):
-        # Antes el código venía en la respuesta de send-code; hoy el SDK usa send-code-new (sin
-        # código) y hay que pedirlo al endpoint anterior (ver NetworkInterceptor.solicitar_otp_legalario).
-        otp_legalario = None
+        # El código sale de la respuesta del envío que hizo el SDK; nunca se pide un segundo código
+        # (Legalario lo bloquea con 429). Si no hay código válido, el error dice por qué.
         try:
-            WebDriverWait(driver, 5).until(
-                lambda d: interceptor.get_last_legalario_otp_code() is not None
-            )
-            otp_legalario = interceptor.get_last_legalario_otp_code()
-        except TimeoutException:
-            otp_legalario = interceptor.solicitar_otp_legalario()
-        if not otp_legalario:
-            diagnostico = diagnostico_otp_legalario(driver, interceptor)
+            otp_legalario = interceptor.obtener_otp_legalario()
+        except OtpLegalarioError as error:
+            diagnostico = sanear_texto(diagnostico_otp_legalario(driver, interceptor))
             print(diagnostico)
             allure.attach(diagnostico, name="diagnostico_otp_legalario", attachment_type=allure.attachment_type.TEXT)
             take_step_screenshot(driver, "otp_legalario_sin_codigo", force=True)
-        assert otp_legalario, (
-            "No se pudo obtener el OTP de Legalario (ni de la respuesta de send-code-new ni "
-            "pidiéndolo a /sdk/invites/send-code)"
-        )
+            raise AssertionError(f"No se pudo obtener el OTP de Legalario [{error.causa}]: {error}") from error
         print(f"OTP Legalario capturado: {otp_legalario}")
 
     with allure.step("Ingresar OTP Legalario"):

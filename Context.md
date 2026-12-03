@@ -214,12 +214,24 @@ Después de una venta CN/CF, una **receta** deja al cliente listo para la Mobile
 - **Causa:** el SDK de Legalario dejó de usar `/sdk/invites/send-code` y ahora envía el SMS con
   `/sdk/invites/send-code-new`, cuya respuesta (`"message": "Código único enviado"`) **ya no trae
   `data.otp_code`**. Tampoco depende del número de celular (se probó con el de prueba por defecto).
-- **Arreglo:** el endpoint anterior `/sdk/invites/send-code` sigue activo y sí devuelve
-  `data.otp_code` (entero, p. ej. `2947`, con `otp_status: "active"`). Tras el click en "Enviar SMS",
-  `NetworkInterceptor.solicitar_otp_legalario()` lo invoca con el mismo firmante y las mismas
-  cabeceras de la request real capturada. Eso genera un código **nuevo** (invalida el del SMS),
-  por eso se llama justo antes de teclearlo. El código se rellena a 4 dígitos (`zfill`) porque la
-  API lo devuelve como entero. Si el SDK vuelve a devolverlo en la respuesta, se usa ese.
+- **Intento descartado (03/12/2026):** pedir un segundo código aparte (POST a `/sdk/invites/send-code`
+  desde el navegador o desde Python). Legalario limita los envíos **por firmante**: el segundo envío
+  recibe `429 "Ya se envió un código a este número. Intenta nuevamente en ~298 segundos"` (en el
+  navegador se ve como `TypeError: Failed to fetch`, porque el 429 no trae cabeceras CORS) y obligaba a
+  esperar ~5 min por venta. Por eso ese camino se **eliminó**: el código nunca se pide dos veces.
+- **Arreglo vigente:** el endpoint anterior `/sdk/invites/send-code` sigue activo y sí devuelve
+  `data.otp_code` (entero, p. ej. `2947`, con `otp_status: "active"` y `otp_valid_until`). Justo antes
+  de pulsar "Enviar SMS", `NetworkInterceptor.activar_redireccion_send_code()` hace que el interceptor
+  reescriba la **propia petición del SDK** de `send-code-new` a `send-code` (fetch/XHR; cadena, `URL` o
+  `Request`). Un solo envío, mismo SMS, y el listener ya existente captura la respuesta
+  (`NetworkInterceptor.obtener_otp_legalario()`). El código se rellena a 4 dígitos (`zfill`) y se
+  valida (`otp_status == "active"`, no caducado). Si falla, `OtpLegalarioError` trae la causa
+  (`sin_envio`, `error_de_red`, `limite_envios`, `endpoint_no_disponible`, `error_http`, `sin_codigo`,
+  `codigo_no_activo`, `codigo_caducado`) y el click de "Enviar SMS" no se repite si el envío ya falló.
+  Se puede apagar en Ajustes (`legalario_otp_redireccion`) si Legalario vuelve a devolver el código en
+  `send-code-new`. Los diagnósticos (`diagnostico_cf`, `captured_requests_*.json`) se guardan sin tokens,
+  secretos ni contraseñas (`sanear_texto`). Pruebas: `tests/test_network_interceptor.py` y
+  `tests/test_interceptor_js.py` (el JS corre en Node).
 - **Segundo hallazgo (pantalla "Revisa tus documentos"):** el visor tarda en cargar cada documento;
   un segundo click inmediato en "Estoy de acuerdo" se pierde y el canvas de la firma nunca aparece.
   Ahora, tras el primer click, se espera a que el primer documento diga "Revisado"

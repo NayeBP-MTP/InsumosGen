@@ -1,18 +1,10 @@
 import json
+import re
 import time
-import urllib.error
-import urllib.request
 
-
-class NetworkInterceptor:
-    OTP_ESPERA_MAXIMA = 30  # s; tope de espera ante el 429 de Legalario (respaldo)
-    OTP_SONDEO = 10  # s entre reintentos mientras dure el 429
-
-    def __init__(self, driver):
-        self.driver = driver
-
-    def install_network_interceptor(self):
-        script = """
+# Script que se inyecta en el navegador (fetch/XHR): captura peticiones y OTPs, sustituye imágenes
+# y, cuando se activa `window.__redirectSendCodeNew`, redirige send-code-new → send-code.
+INTERCEPTOR_SCRIPT = """
         if (!window.__networkInterceptorInstalled) {
             window.__networkInterceptorInstalled = true;
             window.__capturedRequests = [];
@@ -56,9 +48,25 @@ class NetworkInterceptor:
             // petición del SDK: un solo envío, sin pedir un segundo código (Legalario bloquea ~5 min
             // un segundo envío al mismo firmante).
             function redirectSendCodeNew(url) {
-                return (window.__redirectSendCodeNew && typeof url === "string")
-                    ? url.replace("/sdk/invites/send-code-new", "/sdk/invites/send-code")
-                    : url;
+                if (!window.__redirectSendCodeNew) return url;
+                const reemplazar = function(u) {
+                    return u.replace("/sdk/invites/send-code-new", "/sdk/invites/send-code");
+                };
+                try {
+                    if (typeof url === "string") return reemplazar(url);
+                    if (typeof URL !== "undefined" && url instanceof URL) return reemplazar(url.href);
+                    if (typeof Request !== "undefined" && url instanceof Request) {
+                        const nueva = reemplazar(url.url);
+                        return nueva === url.url ? url : new Request(nueva, url);
+                    }
+                } catch (e) {}
+                return url;
+            }
+
+            function registrarEnvioOtp(requestUrl, status, data) {
+                window.__lastLegalarioOtpUrl = requestUrl;
+                window.__lastLegalarioOtpStatus = status;
+                window.__lastLegalarioOtpResponse = data;
             }
 
             function replaceImageInBody(body, fieldName) {
@@ -114,18 +122,18 @@ class NetworkInterceptor:
                     try {
                         const clonedResponse = response.clone();
                         clonedResponse.json().then((data) => {
-                            window.__lastLegalarioOtpResponse = data;
+                            registrarEnvioOtp(requestUrl, response.status, data);
                         }).catch((e) => {
-                            window.__lastLegalarioOtpResponse = {
+                            registrarEnvioOtp(requestUrl, response.status, {
                                 error: String(e),
                                 raw: null
-                            };
+                            });
                         });
                     } catch (e) {
-                        window.__lastLegalarioOtpResponse = {
+                        registrarEnvioOtp(requestUrl, response.status, {
                             error: String(e),
                             raw: null
-                        };
+                        });
                     }
                 }
             }
@@ -173,7 +181,15 @@ class NetworkInterceptor:
                 };
                 window.__capturedRequests.push(capturedEntry);
 
-                const response = await originalFetch.apply(this, [url, options]);
+                let response;
+                try {
+                    response = await originalFetch.apply(this, [url, options]);
+                } catch (e) {
+                    if (isLegalarioSendCode(requestUrl)) {
+                        registrarEnvioOtp(requestUrl, 0, { error: String(e) });
+                    }
+                    throw e;
+                }
 
                 capturedEntry.status = response.status;
                 try {
@@ -253,17 +269,19 @@ class NetworkInterceptor:
                     }
 
                     if (isLegalarioSendCode(this.__requestData.url)) {
+                        const urlEnvio = this.__requestData.url;
                         this.addEventListener("load", function() {
                             try {
-                                window.__lastLegalarioOtpResponse = JSON.parse(
-                                    this.responseText
-                                );
+                                registrarEnvioOtp(urlEnvio, this.status, JSON.parse(this.responseText));
                             } catch (e) {
-                                window.__lastLegalarioOtpResponse = {
+                                registrarEnvioOtp(urlEnvio, this.status, {
                                     error: String(e),
                                     raw: this.responseText
-                                };
+                                });
                             }
+                        });
+                        this.addEventListener("error", function() {
+                            registrarEnvioOtp(urlEnvio, 0, { error: "Network error" });
                         });
                     }
                 }
@@ -272,7 +290,116 @@ class NetworkInterceptor:
             };
         }
         """
-        self.driver.execute_script(script)
+
+# Segundos de margen para considerar caducado un OTP (da tiempo a teclearlo).
+OTP_MARGEN_CADUCIDAD = 5
+
+_CLAVES_SECRETAS = (
+    "access_token", "refresh_token", "client_secret", "clientSecret", "apiKey", "api_key",
+    "password", "token",
+)
+_RE_CLAVE_SECRETA = re.compile(
+    r'(\\?"(?:' + "|".join(_CLAVES_SECRETAS) + r')\\?"\s*:\s*\\?")[^"\\]*'
+)
+_RE_BEARER = re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+")
+
+
+def sanear_texto(texto: str) -> str:
+    """Oculta tokens, secretos y contraseñas de un texto/JSON antes de escribirlo a un diagnóstico."""
+    texto = _RE_CLAVE_SECRETA.sub(r"\1***", texto)
+    return _RE_BEARER.sub("Bearer ***", texto)
+
+
+class OtpLegalarioError(Exception):
+    """El OTP de Legalario no se pudo obtener; `causa` identifica por qué (ver CAUSAS)."""
+
+    SIN_ENVIO = "sin_envio"
+    ERROR_DE_RED = "error_de_red"
+    LIMITE_ENVIOS = "limite_envios"
+    ENDPOINT_NO_DISPONIBLE = "endpoint_no_disponible"
+    ERROR_HTTP = "error_http"
+    SIN_CODIGO = "sin_codigo"
+    CODIGO_NO_ACTIVO = "codigo_no_activo"
+    CODIGO_CADUCADO = "codigo_caducado"
+
+    def __init__(self, causa: str, mensaje: str):
+        super().__init__(mensaje)
+        self.causa = causa
+
+
+def formatear_otp_legalario(code):
+    """El código es de 4 dígitos; la API lo devuelve como entero (se pierden ceros a la izquierda)."""
+    if code is None or code == "":
+        return None
+    texto = str(code)
+    return texto.zfill(4) if texto.isdigit() else texto
+
+
+def evaluar_respuesta_otp(status, data, url: str = "", ahora: float = None) -> str:
+    """
+    Interpreta la respuesta de send-code/send-code-new: devuelve el código (str) o lanza
+    OtpLegalarioError con la causa concreta (red, límite de envíos, endpoint retirado, respuesta sin
+    código, código no activo o caducado).
+    """
+    ahora = time.time() if ahora is None else ahora
+    data = data if isinstance(data, dict) else {}
+    cuerpo = data.get("data") if isinstance(data.get("data"), dict) else {}
+
+    if not status:
+        raise OtpLegalarioError(
+            OtpLegalarioError.ERROR_DE_RED,
+            f"La petición de envío del OTP a Legalario falló antes de recibir respuesta "
+            f"({data.get('error', 'sin detalle')}).",
+        )
+    if status == 429:
+        espera = cuerpo.get("retry_after")
+        raise OtpLegalarioError(
+            OtpLegalarioError.LIMITE_ENVIOS,
+            "Legalario limitó los envíos de código a este firmante (429)"
+            + (f": reintenta en {espera} s." if espera else ".")
+            + " Algo pidió un segundo código; no pidas más de uno por venta.",
+        )
+    if status in (404, 405, 410):
+        raise OtpLegalarioError(
+            OtpLegalarioError.ENDPOINT_NO_DISPONIBLE,
+            f"El endpoint de envío del OTP ya no existe ({status}: {url}). Legalario lo retiró: "
+            "hay que cambiar la forma de obtener el código.",
+        )
+    if status >= 400:
+        raise OtpLegalarioError(
+            OtpLegalarioError.ERROR_HTTP,
+            f"Legalario respondió {status} al enviar el OTP: {data.get('message', 'sin mensaje')}.",
+        )
+
+    codigo = formatear_otp_legalario(cuerpo.get("otp_code"))
+    if codigo is None:
+        sugerencia = (
+            " La petición fue a send-code-new, que no devuelve el código: activa la redirección a "
+            "send-code (Ajustes)." if "send-code-new" in url else ""
+        )
+        raise OtpLegalarioError(
+            OtpLegalarioError.SIN_CODIGO,
+            f"La respuesta de Legalario no trae el código del OTP.{sugerencia}",
+        )
+    estado = cuerpo.get("otp_status")
+    if estado is not None and estado != "active":
+        raise OtpLegalarioError(
+            OtpLegalarioError.CODIGO_NO_ACTIVO, f"El OTP de Legalario no está activo (estado: {estado})."
+        )
+    vence = cuerpo.get("otp_valid_until")
+    if isinstance(vence, (int, float)) and vence <= ahora + OTP_MARGEN_CADUCIDAD:
+        raise OtpLegalarioError(
+            OtpLegalarioError.CODIGO_CADUCADO, "El OTP de Legalario ya caducó antes de poder usarlo."
+        )
+    return codigo
+
+
+class NetworkInterceptor:
+    def __init__(self, driver):
+        self.driver = driver
+
+    def install_network_interceptor(self):
+        self.driver.execute_script(INTERCEPTOR_SCRIPT)
 
     def activar_redireccion_send_code(self):
         """
@@ -288,7 +415,10 @@ class NetworkInterceptor:
         self.driver.execute_script("window.__lastSmsOtpResponse = null;")
 
     def clear_last_legalario_otp_response(self):
-        self.driver.execute_script("window.__lastLegalarioOtpResponse = null;")
+        self.driver.execute_script(
+            "window.__lastLegalarioOtpResponse = null;"
+            " window.__lastLegalarioOtpStatus = null; window.__lastLegalarioOtpUrl = null;"
+        )
 
     def clear_all_otp_responses(self):
         self.clear_last_sms_otp_response()
@@ -341,78 +471,47 @@ class NetworkInterceptor:
             return None
 
         data = response.get("data", {})
-        return self._formatear_otp_legalario(data.get("otp_code"))
+        return formatear_otp_legalario(data.get("otp_code"))
 
-    @staticmethod
-    def _formatear_otp_legalario(code):
-        """El código es de 4 dígitos; la API lo devuelve como entero (se pierden ceros a la izquierda)."""
-        if code is None or code == "":
-            return None
-        texto = str(code)
-        return texto.zfill(4) if texto.isdigit() else texto
-
-    @staticmethod
-    def _post_json(url, headers, body):
-        """
-        POST desde Python, no desde el navegador: el endpoint antiguo no responde con CORS y el
-        `fetch` del navegador falla con "Failed to fetch" aunque el servidor sí contesta 200.
-        """
-        peticion = urllib.request.Request(
-            url,
-            data=body.encode("utf-8") if isinstance(body, str) else body,
-            headers=dict(headers),
-            method="POST",
+    def get_last_legalario_otp_envio(self) -> dict:
+        """Último envío de OTP visto por el interceptor: {url, status, data} (valores None si no hubo)."""
+        return self.driver.execute_script(
+            "return {url: window.__lastLegalarioOtpUrl || null,"
+            " status: window.__lastLegalarioOtpStatus === undefined ? null : window.__lastLegalarioOtpStatus,"
+            " data: window.__lastLegalarioOtpResponse || null};"
         )
+
+    def error_envio_otp(self):
+        """OtpLegalarioError si el último envío de OTP ya falló (red, 429, 404…); None si no hay fallo."""
+        envio = self.get_last_legalario_otp_envio()
+        status = envio.get("status")
+        if status is None or (200 <= status < 400):
+            return None
         try:
-            with urllib.request.urlopen(peticion, timeout=20) as respuesta:
-                return json.loads(respuesta.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            try:
-                cuerpo = json.loads(e.read().decode("utf-8"))
-            except Exception:
-                cuerpo = {}
-            cuerpo = cuerpo if isinstance(cuerpo, dict) else {}
-            cuerpo.setdefault("error", f"HTTPError: HTTP Error {e.code}")
-            cuerpo["status"] = e.code
-            return cuerpo
-        except Exception as e:
-            return {"error": f"{type(e).__name__}: {e}"}
+            evaluar_respuesta_otp(status, envio.get("data"), envio.get("url") or "")
+        except OtpLegalarioError as e:
+            return e
+        return None
 
-    def solicitar_otp_legalario(self):
+    def obtener_otp_legalario(self, espera: float = 10, sondeo: float = 0.5) -> str:
         """
-        Desde ~nov-2026 el SDK de Legalario envía el SMS con `/sdk/invites/send-code-new`, cuya
-        respuesta ya NO trae `data.otp_code`. El endpoint anterior `/sdk/invites/send-code` sigue
-        activo y sí lo devuelve, así que se le pide el código con el mismo firmante y las mismas
-        cabeceras de la request real capturada. Genera un código NUEVO (invalida el anterior), por
-        eso se llama justo antes de teclearlo. Devuelve el código (str) o None si no se pudo.
+        Devuelve el OTP de Legalario de la respuesta del envío que hizo el SDK (con la redirección
+        activa es send-code, que sí trae el código). Espera hasta `espera` s a que llegue esa respuesta
+        y lanza OtpLegalarioError con la causa concreta si no hay código válido. Nunca pide un segundo
+        código: Legalario limita los envíos por firmante (429).
         """
-        envios = [
-            r for r in self.get_captured_requests()
-            if "/sdk/invites/send-code" in str(r.get("url", ""))
-        ]
-        if not envios:
-            return None
-        base = envios[-1]
-        url = str(base["url"]).replace("send-code-new", "send-code")
-        # Legalario limita los envíos por firmante (429 "Intenta nuevamente en N segundos"). El N que
-        # informa es un tope: en la práctica el envío se acepta antes (con 70 s ya pasaba), así que se
-        # sondea cada pocos segundos y se sale en cuanto lo acepta, sin esperar los N completos.
-        limite = time.time() + self.OTP_ESPERA_MAXIMA
+        limite = time.time() + espera
         while True:
-            resultado = self._post_json(url, base.get("headers") or {}, base.get("body"))
-            if not isinstance(resultado, dict) or resultado.get("status") != 429:
-                break
-            if time.time() + self.OTP_SONDEO > limite:
-                break
-            print(f"Legalario limitó el envío del OTP ({(resultado.get('data') or {}).get('retry_after')}s): "
-                  f"reintentando en {self.OTP_SONDEO}s")
-            time.sleep(self.OTP_SONDEO)
-        if not isinstance(resultado, dict):
-            return None
-        self.driver.execute_script(
-            "window.__lastLegalarioOtpResponse = arguments[0];", resultado
-        )
-        return self._formatear_otp_legalario((resultado.get("data") or {}).get("otp_code"))
+            envio = self.get_last_legalario_otp_envio()
+            if envio.get("status") is not None:
+                return evaluar_respuesta_otp(envio["status"], envio.get("data"), envio.get("url") or "")
+            if time.time() >= limite:
+                raise OtpLegalarioError(
+                    OtpLegalarioError.SIN_ENVIO,
+                    "No se vio ninguna respuesta de send-code del SDK de Legalario: el SMS no se envió "
+                    "o el interceptor no la capturó.",
+                )
+            time.sleep(sondeo)
 
     def set_mock_image_content(self, data_url: str):
         self.driver.execute_script(
@@ -421,8 +520,10 @@ class NetworkInterceptor:
         )
 
     def save_to_file(self, requests, file_path: str):
+        # Los diagnósticos se comparten: nunca llevan tokens, secretos ni contraseñas.
+        texto = sanear_texto(json.dumps(requests, indent=2, ensure_ascii=False))
         with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(requests, f, indent=2, ensure_ascii=False)
+            f.write(texto)
         return file_path
 
     def save_all_requests_to_file(self, file_path: str):

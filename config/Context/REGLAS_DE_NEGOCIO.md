@@ -227,7 +227,8 @@ Métodos disponibles en el portal: **BBVA**, **HSBC**, **Finabien**, **Efectivo*
   permite avanzar igualmente vía el botón Firmar con JS click.
 - **OTP Provident** (SMS, `/v1/sendconfirmationsms`, campo `body.code`) vs **OTP Legalario**
   (`/sdk/invites/send-code`, campo `data.otp_code`, 4 dígitos; el SDK envía el SMS con
-  `send-code-new`, que no devuelve el código, ver `Context.md` sección 10): son dos OTP distintos;
+  `send-code-new`, que no devuelve el código; el interceptor lo redirige a `send-code`, ver
+  `Context.md` sección 10; Legalario limita a un envío por firmante): son dos OTP distintos;
   CF solo usa el de Legalario.
 - **Pantalla `singleoffer`:** oferta opcional que a veces aparece tras confirmar plazo/monto; se
   omite con "No aceptar oferta".
