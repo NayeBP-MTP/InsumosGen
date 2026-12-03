@@ -541,7 +541,9 @@ def flujo_identidad_a_otp(
         _deadline = time.time() + 25
         _direccion_lista = False
         while time.time() < _deadline:
-            if driver.find_elements(By.XPATH, "//button[contains(.,'Confirmar dirección')]"):
+            if "locationpage" not in driver.current_url and driver.find_elements(
+                By.XPATH, "//button[contains(.,'Confirmar dirección')]"
+            ):
                 _direccion_lista = True
                 print(f"Página Confirmar dirección cargada — URL: {driver.current_url}")
                 break
@@ -825,7 +827,19 @@ def flujo_beneficiario_a_finalizar(
         _esperar_documentos_revisados(driver, 1)
 
     with allure.step("Aceptar contrato 2"):
-        prestamo_personal_page.click_estoy_de_acuerdo()
+        # El visor tarda en cargar el segundo documento y un click temprano se pierde (queda "Sin
+        # revisar" y nunca aparece el canvas de la firma): se repite hasta que quede revisado.
+        for _intento in range(1, 4):
+            prestamo_personal_page.click_estoy_de_acuerdo()
+            _esperar_documentos_revisados(driver, 2)
+            try:
+                WebDriverWait(driver, 5).until(
+                    EC.presence_of_element_located(prestamo_personal_page.CANVAS_FIRMA_LEGALARIO)
+                )
+                break
+            except TimeoutException:
+                pass
+            print(f"Contrato 2: click #{_intento} sin efecto — reintentando")
 
     with allure.step("Dibujar firma Legalario"):
         prestamo_personal_page.dibujar_firma_legalario()
