@@ -137,14 +137,72 @@ class CatalogDB:
             conn.commit()
 
     @staticmethod
-    def get_agencias() -> list[dict]:
+    def get_agencias(incluir_inactivas: bool = False) -> list[dict]:
         CatalogDB.init_db()
         with CatalogDB._connect() as conn:
             conn.row_factory = sqlite3.Row
-            rows = conn.execute(
-                "SELECT * FROM agencias WHERE activa = 1 ORDER BY label"
-            ).fetchall()
+            filtro = "" if incluir_inactivas else "WHERE activa = 1"
+            rows = conn.execute(f"SELECT * FROM agencias {filtro} ORDER BY label").fetchall()
         return [dict(row) for row in rows]
+
+    @staticmethod
+    def validar_agencia(label: str, agencia: str, focus_id: str, password: str, seccion: str,
+                        agencia_original: str = None) -> list[str]:
+        """
+        Errores (lista vacía = válido) de los datos de una agencia. `agencia_original` es la clave
+        de la fila que se está editando (None si es nueva): sirve para no contarla como duplicada.
+        """
+        errores = []
+        label, agencia, focus_id = (label or "").strip(), (agencia or "").strip(), (focus_id or "").strip()
+        seccion = (seccion or "").strip()
+        if not label:
+            errores.append("Falta la etiqueta (el nombre que se verá en las listas).")
+        if not agencia.isdigit():
+            errores.append("La agencia debe ser numérica (ej. 2075000001265).")
+        if not focus_id.isdigit():
+            errores.append("La estrella debe ser numérica (ej. 2075000012346).")
+        if not password:
+            errores.append("Falta la contraseña de la estrella.")
+        if seccion and not (len(seccion) == 1 and seccion.isalpha()):
+            errores.append("La sección es una sola letra (ej. C), o déjala vacía.")
+        for otra in CatalogDB.get_agencias(incluir_inactivas=True):
+            if otra["agencia"] == agencia_original:
+                continue
+            if label and otra["label"].strip().lower() == label.lower():
+                errores.append(f"Ya existe una agencia con la etiqueta '{label}'.")
+            if agencia and otra["agencia"] == agencia:
+                errores.append(f"La agencia {agencia} ya está en el catálogo ({otra['label']}).")
+        return errores
+
+    @staticmethod
+    def guardar_agencia(label: str, agencia: str, focus_id: str, password: str, seccion: str = None,
+                        agencia_original: str = None) -> None:
+        """
+        Crea la agencia o, si `agencia_original` es la clave de una existente, actualiza esa fila.
+        Los datos se validan antes con `validar_agencia`.
+        """
+        CatalogDB.init_db()
+        seccion = (seccion or "").strip().upper() or None
+        with CatalogDB._connect() as conn:
+            if agencia_original:
+                conn.execute(
+                    "UPDATE agencias SET label = ?, agencia = ?, focus_id = ?, password = ?, seccion = ? "
+                    "WHERE agencia = ?",
+                    (label.strip(), agencia.strip(), focus_id.strip(), password, seccion, agencia_original),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO agencias (label, agencia, focus_id, password, seccion) VALUES (?, ?, ?, ?, ?)",
+                    (label.strip(), agencia.strip(), focus_id.strip(), password, seccion),
+                )
+            conn.commit()
+
+    @staticmethod
+    def set_agencia_activa(agencia: str, activa: bool) -> None:
+        CatalogDB.init_db()
+        with CatalogDB._connect() as conn:
+            conn.execute("UPDATE agencias SET activa = ? WHERE agencia = ?", (1 if activa else 0, agencia))
+            conn.commit()
 
     @staticmethod
     def get_metodos_entrega() -> list[dict]:

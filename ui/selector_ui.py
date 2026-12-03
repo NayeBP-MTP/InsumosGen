@@ -19,6 +19,7 @@ from config.legacy_env import importar_env
 from config.settings import Settings
 from config.sucursales import SUCURSALES, get_sucursal_by_nombre
 from services.connection_gate import HOSTS_ARRANQUE, HOSTS_BD, hosts_requeridos, hosts_sin_configurar, probar_hosts
+from ui.agencias_ui import open_agencias_dialog
 from ui.conexiones_ui import open_connections_dialog
 from ui.history_ui import open_history_dialog
 from ui.recetas_ui import etiquetas_recetas, receta_id_de_etiqueta
@@ -304,6 +305,13 @@ class SelectorUI:
         open_connections_dialog(self.root, self.credenciales)
         self._actualizar_gate_ajustes()
 
+    def _abrir_agencias(self):
+        """Botón 🏢: edita el catálogo local de agencias y recarga las listas desplegables."""
+        if open_agencias_dialog(self.root):
+            self.agencias = CatalogDB.get_agencias()
+            self._renderizar_filas_venta()
+            self._renderizar_filas_oferta()
+
     @staticmethod
     def _estado_archivos() -> list:
         """Checks obligatorios de archivos: [(etiqueta, ok, detalle)]. Orden fijo: selfie, INE, comprobante, video."""
@@ -575,6 +583,22 @@ class SelectorUI:
         )
         conexiones_btn.grid(row=0, column=3, sticky="e", padx=(0, 15))
         self._add_tooltip(conexiones_btn, "Conexiones")
+
+        agencias_btn = tk.Button(
+            self.title_frame,
+            text="🏢",
+            font=("Segoe UI", 15),
+            bg=ACCENT,
+            fg="white",
+            activebackground="#0d47a1",
+            activeforeground="white",
+            relief="flat",
+            bd=0,
+            cursor="hand2",
+            command=self._abrir_agencias
+        )
+        agencias_btn.grid(row=0, column=4, sticky="e", padx=(0, 15))
+        self._add_tooltip(agencias_btn, "Agencias y estrellas")
 
         # ── Paso 1: tipo de insumo ──────────────────────────────
         form = tk.Frame(self.root, bg=BG, padx=40, pady=12)
