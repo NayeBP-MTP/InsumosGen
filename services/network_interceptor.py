@@ -1,7 +1,13 @@
 import json
+import time
+import urllib.error
+import urllib.request
 
 
 class NetworkInterceptor:
+    OTP_ESPERA_MAXIMA = 30  # s; tope de espera ante el 429 de Legalario (respaldo)
+    OTP_SONDEO = 10  # s entre reintentos mientras dure el 429
+
     def __init__(self, driver):
         self.driver = driver
 
@@ -43,6 +49,16 @@ class NetworkInterceptor:
 
             function isLegalarioSendCode(url) {
                 return getRequestUrl(url).includes("/sdk/invites/send-code");
+            }
+
+            // El SDK envía el SMS con send-code-new, cuya respuesta no trae el código. El endpoint
+            // anterior (send-code) hace lo mismo y sí lo devuelve, así que se redirige la propia
+            // petición del SDK: un solo envío, sin pedir un segundo código (Legalario bloquea ~5 min
+            // un segundo envío al mismo firmante).
+            function redirectSendCodeNew(url) {
+                return (window.__redirectSendCodeNew && typeof url === "string")
+                    ? url.replace("/sdk/invites/send-code-new", "/sdk/invites/send-code")
+                    : url;
             }
 
             function replaceImageInBody(body, fieldName) {
@@ -121,6 +137,7 @@ class NetworkInterceptor:
 
             window.fetch = async function (...args) {
                 let [url, options] = args;
+                url = redirectSendCodeNew(url);
                 const requestUrl = getRequestUrl(url);
                 const legalarioMockField = getLegalarioMockField(requestUrl);
 
@@ -161,7 +178,7 @@ class NetworkInterceptor:
                 capturedEntry.status = response.status;
                 try {
                     response.clone().text().then(function(t) {
-                        capturedEntry.responseText = t.slice(0, 500);
+                        capturedEntry.responseText = t.slice(0, requestUrl.includes('/getpesosmsgs') ? 400000 : 500);
                     }).catch(function() {});
                 } catch (e) {}
 
@@ -178,6 +195,8 @@ class NetworkInterceptor:
             const originalSend = XMLHttpRequest.prototype.send;
 
             XMLHttpRequest.prototype.open = function(method, url) {
+                url = redirectSendCodeNew(url);
+                arguments[1] = url;
                 this.__requestData = {
                     transport: "xhr",
                     method: method,
@@ -214,7 +233,7 @@ class NetworkInterceptor:
                     this.addEventListener("loadend", function() {
                         xhrEntry.status = this.status;
                         try {
-                            xhrEntry.responseText = String(this.responseText).slice(0, 500);
+                            xhrEntry.responseText = String(this.responseText).slice(0, xhrEntry.url.includes('/getpesosmsgs') ? 400000 : 500);
                         } catch (e) {}
                     });
 
@@ -254,6 +273,13 @@ class NetworkInterceptor:
         }
         """
         self.driver.execute_script(script)
+
+    def activar_redireccion_send_code(self):
+        """
+        Activa la redirección send-code-new → send-code (ver `redirectSendCodeNew` en el script).
+        Se activa justo antes de pulsar "Enviar SMS" para que no afecte a ningún otro paso.
+        """
+        self.driver.execute_script("window.__redirectSendCodeNew = true;")
 
     def clear_captured_requests(self):
         self.driver.execute_script("window.__capturedRequests = [];")
@@ -325,6 +351,33 @@ class NetworkInterceptor:
         texto = str(code)
         return texto.zfill(4) if texto.isdigit() else texto
 
+    @staticmethod
+    def _post_json(url, headers, body):
+        """
+        POST desde Python, no desde el navegador: el endpoint antiguo no responde con CORS y el
+        `fetch` del navegador falla con "Failed to fetch" aunque el servidor sí contesta 200.
+        """
+        peticion = urllib.request.Request(
+            url,
+            data=body.encode("utf-8") if isinstance(body, str) else body,
+            headers=dict(headers),
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(peticion, timeout=20) as respuesta:
+                return json.loads(respuesta.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            try:
+                cuerpo = json.loads(e.read().decode("utf-8"))
+            except Exception:
+                cuerpo = {}
+            cuerpo = cuerpo if isinstance(cuerpo, dict) else {}
+            cuerpo.setdefault("error", f"HTTPError: HTTP Error {e.code}")
+            cuerpo["status"] = e.code
+            return cuerpo
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+
     def solicitar_otp_legalario(self):
         """
         Desde ~nov-2026 el SDK de Legalario envía el SMS con `/sdk/invites/send-code-new`, cuya
@@ -341,13 +394,19 @@ class NetworkInterceptor:
             return None
         base = envios[-1]
         url = str(base["url"]).replace("send-code-new", "send-code")
-        resultado = self.driver.execute_async_script(
-            "const [url, headers, body, done] = arguments;"
-            "fetch(url, {method: 'POST', headers: headers, body: body})"
-            ".then(r => r.json().then(j => done(j)))"
-            ".catch(e => done({error: String(e)}));",
-            url, base.get("headers") or {}, base.get("body"),
-        )
+        # Legalario limita los envíos por firmante (429 "Intenta nuevamente en N segundos"). El N que
+        # informa es un tope: en la práctica el envío se acepta antes (con 70 s ya pasaba), así que se
+        # sondea cada pocos segundos y se sale en cuanto lo acepta, sin esperar los N completos.
+        limite = time.time() + self.OTP_ESPERA_MAXIMA
+        while True:
+            resultado = self._post_json(url, base.get("headers") or {}, base.get("body"))
+            if not isinstance(resultado, dict) or resultado.get("status") != 429:
+                break
+            if time.time() + self.OTP_SONDEO > limite:
+                break
+            print(f"Legalario limitó el envío del OTP ({(resultado.get('data') or {}).get('retry_after')}s): "
+                  f"reintentando en {self.OTP_SONDEO}s")
+            time.sleep(self.OTP_SONDEO)
         if not isinstance(resultado, dict):
             return None
         self.driver.execute_script(

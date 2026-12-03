@@ -22,9 +22,6 @@ class FakeDriver:
             return None
         raise AssertionError(f"script inesperado: {script}")
 
-    def execute_async_script(self, script, *args):
-        self.fetch_llamadas.append(args)
-        return self.respuesta_fetch
 
 
 def _send_code_new():
@@ -60,10 +57,20 @@ class TestGetLastLegalarioOtpCode:
         assert NetworkInterceptor(driver).get_last_legalario_otp_code() == "0472"
 
 
+def _solicitar(driver):
+    """Ejecuta solicitar_otp_legalario con el POST de Python simulado (registra las llamadas en el driver)."""
+    def falso(url, headers, body):
+        driver.fetch_llamadas.append((url, headers, body))
+        return driver.respuesta_fetch
+    interceptor = NetworkInterceptor(driver)
+    interceptor._post_json = falso
+    return interceptor.solicitar_otp_legalario()
+
+
 class TestSolicitarOtpLegalario:
     def test_sin_send_code_capturado_no_pide_nada(self):
         driver = FakeDriver(capturadas=[{"url": "https://sandbox-api.legalario.com/sdk/login"}])
-        assert NetworkInterceptor(driver).solicitar_otp_legalario() is None
+        assert _solicitar(driver) is None
         assert driver.fetch_llamadas == []
 
     def test_reenvia_al_endpoint_antiguo_con_mismas_cabeceras_y_cuerpo(self):
@@ -72,7 +79,7 @@ class TestSolicitarOtpLegalario:
             capturadas=[base],
             respuesta_fetch={"success": True, "data": {"otp_code": 2947, "otp_status": "active"}},
         )
-        assert NetworkInterceptor(driver).solicitar_otp_legalario() == "2947"
+        assert _solicitar(driver) == "2947"
 
         (url, headers, body), = driver.fetch_llamadas
         assert url == "https://sandbox-api.legalario.com/sdk/invites/send-code"
@@ -84,10 +91,24 @@ class TestSolicitarOtpLegalario:
         viejo = {**_send_code_new(), "body": '{"signer_id":"viejo"}'}
         nuevo = {**_send_code_new(), "body": '{"signer_id":"nuevo"}'}
         driver = FakeDriver(capturadas=[viejo, nuevo], respuesta_fetch={"data": {"otp_code": 1}})
-        NetworkInterceptor(driver).solicitar_otp_legalario()
+        _solicitar(driver)
         assert driver.fetch_llamadas[0][2] == '{"signer_id":"nuevo"}'
 
     def test_error_de_red_o_respuesta_sin_codigo_devuelve_none(self):
         for respuesta in ({"error": "TypeError: Failed to fetch"}, {"data": {}}, "texto"):
             driver = FakeDriver(capturadas=[_send_code_new()], respuesta_fetch=respuesta)
-            assert NetworkInterceptor(driver).solicitar_otp_legalario() is None
+            assert _solicitar(driver) is None
+
+
+def test_429_sondea_y_reintenta(monkeypatch):
+    monkeypatch.setattr("services.network_interceptor.time.sleep", lambda s: dormidos.append(s))
+    dormidos = []
+    respuestas = [
+        {"status": 429, "error": "HTTPError", "data": {"retry_after": 298}},
+        {"data": {"otp_code": 3083}},
+    ]
+    driver = FakeDriver(capturadas=[_send_code_new()])
+    interceptor = NetworkInterceptor(driver)
+    interceptor._post_json = lambda *a: respuestas.pop(0)
+    assert interceptor.solicitar_otp_legalario() == "3083"
+    assert dormidos == [NetworkInterceptor.OTP_SONDEO]

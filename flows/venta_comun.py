@@ -754,6 +754,7 @@ def flujo_beneficiario_a_finalizar(
 
     with allure.step("Enviar SMS Legalario y esperar inputs OTP"):
         time.sleep(3)  # dejar que la pantalla termine de cargar antes del primer click
+        interceptor.activar_redireccion_send_code()
         _otp_visible = False
         for _intento in range(1, 4):
             interceptor.clear_last_legalario_otp_response()
