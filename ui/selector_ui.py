@@ -114,6 +114,9 @@ class SelectorUI:
         # Sin valor por defecto: el usuario debe capturarlos antes de poder operar.
         self.nombre_ine_var = tk.StringVar(value=self.user_settings.get("nombre_ine", ""))
         self.colaborador_var = tk.StringVar(value=self.user_settings.get("numero_colaborador", ""))
+        # Avanzado: pedir el OTP de Legalario por send-code (con código) en vez de send-code-new.
+        self.otp_redireccion_var = tk.BooleanVar(
+            value=bool(self.user_settings.get("legalario_otp_redireccion", True)))
 
         self.confirmed = False
 
@@ -1336,6 +1339,12 @@ class SelectorUI:
         colaborador_entry.insert(0, self.colaborador_var.get())
         colaborador_entry.pack(fill="x", pady=(4, 10))
 
+        otp_redireccion_var = tk.BooleanVar(value=self.otp_redireccion_var.get())
+        tk.Checkbutton(
+            form, text="Obtener el OTP de Legalario por send-code (recomendado)",
+            variable=otp_redireccion_var, font=("Segoe UI", 9), bg=BG, anchor="w", activebackground=BG,
+        ).pack(fill="x", pady=(0, 10))
+
         tk.Label(
             form, text="Checks obligatorios:", font=FONT_LABEL, bg=BG, anchor="w"
         ).pack(fill="x")
@@ -1529,6 +1538,8 @@ class SelectorUI:
             self.user_settings["correo"] = correo
             self.user_settings["nombre_ine"] = nombre
             self.user_settings["numero_colaborador"] = colaborador
+            self.otp_redireccion_var.set(otp_redireccion_var.get())
+            self.user_settings["legalario_otp_redireccion"] = otp_redireccion_var.get()
             self._save_user_settings()
 
             if not _refrescar_checks():
@@ -1783,6 +1794,7 @@ class SelectorUI:
                 "correo":         self.correo_var.get(),
                 "nombre_ine":     self.nombre_ine_var.get(),
                 "numero_colaborador": self.colaborador_var.get(),
+                "legalario_otp_redireccion": self.otp_redireccion_var.get(),
                 "tomar_capturas": tomar_capturas,
                 "headless":       Settings.PARALELISMO_HABILITADO and self.navegador_var.get() == "headless",
             }

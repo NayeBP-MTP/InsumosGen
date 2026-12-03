@@ -35,6 +35,9 @@ class Settings:
     CORREO    = _run_config.get("correo",    "luis.andrade@mtpinternational.mx")
     NOMBRE_INE         = _run_config.get("nombre_ine", "")
     NUMERO_COLABORADOR = _run_config.get("numero_colaborador", "")
+    # Redirige el envío del OTP de Legalario de send-code-new (sin código) a send-code (con código).
+    # Apagar solo si Legalario vuelve a devolver el código en send-code-new.
+    LEGALARIO_OTP_REDIRECCION = bool(_run_config.get("legalario_otp_redireccion", True))
 
     # Selección de la UI
     TIPO_CLIENTE    = _run_config.get("tipo_cliente",   "CN")
