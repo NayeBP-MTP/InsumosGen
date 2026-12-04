@@ -175,8 +175,15 @@ def _insertar_oferta_cf(
     agencia_label: str = None,
     tipo_oferta_elegido: str = None,
     nivel_precio: str = None,
+    contexto_falla: dict = None,
 ) -> OfferData:
-    """Construye, inserta y verifica en botDB una oferta CF. Devuelve la oferta insertada."""
+    """
+    Construye, inserta y verifica en botDB una oferta CF. Devuelve la oferta insertada.
+
+    `contexto_falla` (opcional): se rellena con idOferta/Customer_Id/nombreCliente EN CUANTO
+    el insert tiene éxito, antes de la verificación. Así, si la verificación (o cualquier
+    paso posterior) falla, quien llama sabe qué fila nuestra quedó en botDB y puede limpiarla.
+    """
     with allure.step("Generar identificadores e insertar oferta de prueba en botDB"):
         # insert_offer rechaza un idOferta que otra persona ya ocupó (la tabla no tiene
         # restricción de unicidad): se genera una oferta nueva con el siguiente consecutivo.
@@ -196,6 +203,14 @@ def _insertar_oferta_cf(
             )
             try:
                 repo.insert_offer(oferta)
+                if contexto_falla is not None:
+                    # Customer_Id y nombreCliente identifican NUESTRA fila al limpiarla
+                    # (idOferta solo no basta: la tabla es compartida y acepta duplicados).
+                    contexto_falla.update(
+                        idOferta=oferta.idOferta,
+                        Customer_Id=oferta.Customer_Id,
+                        nombreCliente=oferta.nombreCliente,
+                    )
                 break
             except OfferIdTakenError as exc:
                 print(f"{exc} (intento {intento}/{MAX_INTENTOS_ID}), probando el siguiente consecutivo")
@@ -244,8 +259,9 @@ def _ejecutar_venta_cf(driver, numero_ciclo: int, contexto_falla: dict = None) -
     datos personales (sin OTP Provident) → beneficiario → contrato/firma →
     finalizar venta. Ver ESPECIFICACIONES.md.
 
-    `contexto_falla` (opcional): dict mutable donde se anota el `idOferta` recién
-    insertado en cuanto se conoce, antes de tocar el navegador. Así, si el resto
+    `contexto_falla` (opcional): dict mutable donde se anota la oferta recién
+    insertada (idOferta, Customer_Id, nombreCliente) en cuanto el insert tiene éxito, incluso
+    antes de verificarla y de tocar el navegador. Así, si el resto
     del flujo falla, quien llama puede saber qué oferta quedó huérfana en botDB
     sin depender de comparar snapshots de la tabla de IDs (que no es seguro
     cuando hay varias ventas CF corriendo en paralelo).
@@ -257,15 +273,7 @@ def _ejecutar_venta_cf(driver, numero_ciclo: int, contexto_falla: dict = None) -
     ofertas_listado_page = OfertasListadoPage(driver)
 
     repo = OfferRepository()
-    oferta = _insertar_oferta_cf(repo, numero_ciclo)
-    if contexto_falla is not None:
-        # Customer_Id y nombreCliente identifican NUESTRA fila al limpiarla (idOferta solo
-        # no basta: la tabla es compartida y acepta duplicados).
-        contexto_falla.update(
-            idOferta=oferta.idOferta,
-            Customer_Id=oferta.Customer_Id,
-            nombreCliente=oferta.nombreCliente,
-        )
+    oferta = _insertar_oferta_cf(repo, numero_ciclo, contexto_falla=contexto_falla)
 
     # =========================
     # LOGIN Y FLUJO INICIAL (específico de Cliente Frecuente)
