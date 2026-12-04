@@ -58,7 +58,7 @@ Siempre usar el nombre completo `[botDB].[dbo].[Ofertas]` en los INSERT para evi
 
 | Campo | Formato / regla | Ejemplo |
 |-------|-----------------|---------|
-| `idOferta` | AAMMM + consecutivo de 3 dígitos | 26024001 |
+| `idOferta` | AAMM + colaborador (1 dígito) + consecutivo de 3 dígitos | 26024001 |
 | `semana` | YYYYSS (cambia los miércoles) | 202610 |
 | `FechaActualizacion` | Fecha del día de generación | 2026-03-04 |
 | `Customer_Id` | 4 primeros dígitos de agencia + 4 + AAMM + últimos 4 dígitos de idOferta (único) | 207540260241001 |

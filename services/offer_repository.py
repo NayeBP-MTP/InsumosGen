@@ -50,10 +50,14 @@ class OfferData:
             self.FechaActualizacion = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
+class OfferIdTakenError(Exception):
+    """El idOferta ya existe en dbo.Ofertas (otra persona lo insertó): no se insertó nada."""
+
+
 class OfferRepository:
     """
     Acceso a la tabla botDB.dbo.Ofertas usada por el flujo de Cliente Frecuente.
-    La cadena de conexiÃ³n se lee de variables del almacén de credenciales (CredentialStore), nunca hardcodeada.
+    La cadena de conexión se lee de variables del almacén de credenciales (CredentialStore), nunca hardcodeada.
     """
 
     HOST = "PESOS_OFFER"
@@ -82,25 +86,50 @@ class OfferRepository:
                 time.sleep(2 * intento)
 
     def test_connection(self) -> bool:
-        """Verifica que la conexiÃ³n a botDB pueda establecerse. Ãštil para diagnÃ³stico."""
+        """Verifica que la conexión a botDB pueda establecerse. Útil para diagnóstico."""
         with self._get_connection() as conn:
             conn.execute("SELECT 1").fetchone()
         return True
 
     def insert_offer(self, offer: OfferData) -> None:
-        """Inserta una fila en dbo.Ofertas a partir de un OfferData."""
+        """
+        Inserta una fila en dbo.Ofertas a partir de un OfferData, solo si ese idOferta
+        todavía no existe. dbo.Ofertas no tiene restricción de unicidad sobre idOferta
+        (acepta duplicados sin error), así que la comprobación y el insert van en UNA
+        sentencia con UPDLOCK/HOLDLOCK, para que dos inserciones simultáneas no puedan
+        colarse ambas. Lanza OfferIdTakenError si el idOferta ya estaba ocupado.
+        """
         columns = [f.name for f in fields(offer)]
         values = [getattr(offer, name) for name in columns]
 
         columns_sql = ", ".join(f"[{name}]" for name in columns)
         placeholders_sql = ", ".join("?" for _ in columns)
 
-        query = f"INSERT INTO [dbo].[Ofertas] ({columns_sql}) VALUES ({placeholders_sql})"
+        query = (
+            f"INSERT INTO [dbo].[Ofertas] ({columns_sql}) "
+            f"SELECT {placeholders_sql} "
+            "WHERE NOT EXISTS (SELECT 1 FROM [dbo].[Ofertas] WITH (UPDLOCK, HOLDLOCK) "
+            "WHERE [idOferta] = ?)"
+        )
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute(query, values)
+            cursor.execute(query, values + [offer.idOferta])
+            insertadas = cursor.rowcount
             conn.commit()
+        if insertadas == 0:
+            raise OfferIdTakenError(
+                f"idOferta={offer.idOferta} ya existe en botDB (de otra oferta); no se insertó"
+            )
+
+    def max_id_oferta_en_rango(self, desde: int, hasta: int) -> int:
+        """Mayor idOferta de dbo.Ofertas dentro de [desde, hasta]; 0 si no hay ninguno."""
+        with self._get_connection() as conn:
+            fila = conn.execute(
+                "SELECT MAX([idOferta]) FROM [dbo].[Ofertas] WHERE [idOferta] BETWEEN ? AND ?",
+                (desde, hasta),
+            ).fetchone()
+        return int(fila[0]) if fila and fila[0] is not None else 0
 
     def offer_exists(self, id_oferta: int) -> bool:
         """Comprueba si ya existe una oferta con ese idOferta (para evitar duplicados)."""
@@ -111,7 +140,7 @@ class OfferRepository:
         return row is not None
 
     def get_max_semana(self) -> int:
-        """Semana (AAAASS) mÃ¡s reciente presente en dbo.Ofertas."""
+        """Semana (AAAASS) más reciente presente en dbo.Ofertas."""
         with self._get_connection() as conn:
             fila = conn.execute("SELECT MAX([semana]) FROM [dbo].[Ofertas]").fetchone()
         return int(fila[0]) if fila and fila[0] is not None else 0
@@ -126,7 +155,7 @@ class OfferRepository:
                 return None
             return dict(zip([c[0] for c in cursor.description], row))
 
-    # Campos que se comparan entre lo insertado y lo leÃ­do de la BD
+    # Campos que se comparan entre lo insertado y lo leído de la BD
     _CAMPOS_VERIFICACION = (
         "nombreCliente", "agenciaCliente", "branchOferta", "montoOferta",
         "idEstatusOferta", "Customer_Id", "descOferta", "semana",
@@ -145,10 +174,10 @@ class OfferRepository:
 
     def verify_offer_inserted(self, offer: OfferData, retries: int = 5, delay: float = 2.0) -> dict:
         """
-        Lee de la BD (conexiÃ³n nueva) la oferta reciÃ©n insertada y comprueba que exista y
+        Lee de la BD (conexión nueva) la oferta recién insertada y comprueba que exista y
         que sus campos clave coincidan con lo insertado. Reintenta `retries` veces con
-        `delay` segundos entre intentos por si hay retraso de escritura/replicaciÃ³n.
-        Devuelve la fila leÃ­da; lanza AssertionError si no aparece o no coincide.
+        `delay` segundos entre intentos por si hay retraso de escritura/replicación.
+        Devuelve la fila leída; lanza AssertionError si no aparece o no coincide.
         """
         ultimo_error = None
         for intento in range(1, retries + 1):
@@ -165,24 +194,35 @@ class OfferRepository:
                     return fila
                 ultimo_error = (
                     f"idOferta={offer.idOferta} existe pero difiere en {diferencias} "
-                    "(insertado, leÃ­do)"
+                    "(insertado, leído)"
                 )
             if intento < retries:
                 time.sleep(delay)
         raise AssertionError(
-            f"La oferta no quedÃ³ correctamente insertada en botDB tras {retries} intentos: "
+            f"La oferta no quedó correctamente insertada en botDB tras {retries} intentos: "
             f"{ultimo_error}"
         )
 
-    def delete_offer(self, id_oferta: int) -> None:
-        """Elimina una oferta por idOferta. Uso previsto: limpieza de datos de prueba."""
+    def delete_offer(self, id_oferta: int, customer_id: int, nombre_cliente: str) -> int:
+        """
+        Elimina una oferta propia (limpieza de datos de prueba). Como idOferta no es
+        único en la tabla compartida, solo borra la fila que coincide también en
+        Customer_Id y nombreCliente y que no está vendida (VendidaProvidigital IS NULL):
+        nunca la oferta de otra persona con el mismo idOferta. Devuelve las filas borradas.
+        """
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM [dbo].[Ofertas] WHERE [idOferta] = ?", (id_oferta,))
+            cursor.execute(
+                "DELETE FROM [dbo].[Ofertas] WHERE [idOferta] = ? AND [Customer_Id] = ? "
+                "AND [nombreCliente] = ? AND [VendidaProvidigital] IS NULL",
+                (id_oferta, customer_id, nombre_cliente),
+            )
+            borradas = cursor.rowcount
             conn.commit()
+        return borradas
 
 
 if __name__ == "__main__":
     repo = OfferRepository()
     ok = repo.test_connection()
-    print("ConexiÃ³n a botDB exitosa" if ok else "No se pudo conectar a botDB")
+    print("Conexión a botDB exitosa" if ok else "No se pudo conectar a botDB")

@@ -30,7 +30,7 @@ INSERT INTO [dbo].[Ofertas]
            ,[EarlySettlementRebateValue]
            ,[Outstanding_Balance])
      VALUES
-           (26094007 -- IdOferta incrementado se construye a través de (26 (año) + 09 (mes) + 4 identificador único por persona + 00N (consecutivo) 
+           (26094007 -- IdOferta incrementado se construye a través de (26 (año) + 09 (mes) + 4 número de colaborador (1 dígito) + 00N (consecutivo) 
            ,'NADIA HUERTA' -- Inventado
            ,80.0 -- Se mantiene
            ,8500 -- Se mantiene
@@ -46,8 +46,8 @@ INSERT INTO [dbo].[Ofertas]
            ,NULL -- Se mantiene
            ,'TARIFA MÁX 700 REFIN! 260010111 21000/65 D' -- Se genera de acuerdo a las reglas de negocio
            ,202633 --Semana actual del año, cambia cada miércoles
-           ,2093726050022 -- modificar Customer_Id -- Se autogenera del siguiente modo: 2075 (primeros 4 digitos de la agencia) + 2609 (año y mes a 4 digitos) + 4 (Identificador por persona) + 000N (Consecutivo)
-           ,260010111 -- modificar Agreement_Num --Se autogenera: 2609 (año y mes a 4 digitos) + 4 identificador por persona + 000N (Consecutivo)
+           ,2093726050022 -- modificar Customer_Id -- Se autogenera del siguiente modo: 2075 (primeros 4 digitos de la agencia) + 2609 (año y mes a 4 digitos) + 4 (número de colaborador, 1 dígito) + 000N (Consecutivo)
+           ,260010111 -- modificar Agreement_Num --Se autogenera: 2609 (año y mes a 4 digitos) + 4 número de colaborador (1 dígito) + 000N (Consecutivo)
            ,291 -- modificar Agreement_Id ---------------- (NULL)
            ,2000 -- modificar Agreement_Db_Id --(NULL)
            ,10917.52 -- Modificar (Settlement_Balance) --(NULL)

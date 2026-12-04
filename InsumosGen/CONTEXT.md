@@ -178,11 +178,11 @@ INSERT INTO [botDB].[dbo].[Ofertas] ...
 
 | Campo | Formato/Regla | Ejemplo |
 |-------|---------------|---------|
-| `idOferta` | AAMMM + consecutivo 3 dígitos | 26024001 (año 2026, mes 02, semana 4, consecutivo 001) |
+| `idOferta` | AAMM + colaborador (1 dígito) + consecutivo 3 dígitos | 26024001 (año 2026, mes 02, colaborador 4, consecutivo 001) |
 | `semana` | YYYYSS (cambia los MIÉRCOLES) | 202610 (año 2026, semana 10) |
 | `FechaActualizacion` | Fecha del día de generación | 2026-03-04 |
-| `Customer_Id` | Primeros 4 dígitos agencia + 4 + AAMM + últimos 4 dígitos idOferta (ÚNICO) | 207540260241001 |
-| `Agreement_Num` | Solo para RE (REFIN): 510 + AA + 4 + últimos 3 dígitos idOferta | 51026004001 |
+| `Customer_Id` | Primeros 4 dígitos agencia + AAMM + colaborador + consecutivo de 4 dígitos (ÚNICO; 13 dígitos) | 2075260240001 |
+| `Agreement_Num` | Solo para RE (REFIN): 510 + AA + últimos 4 dígitos idOferta (colaborador + consecutivo) | 510264001 |
 | `branchOferta` | Primeros 4 dígitos de agenciaCliente | 2075 |
 | `RFC` | Debe coincidir con nombre y fecha de nacimiento | XAXX010101000 |
 | `FechaNacimiento` | Aleatoria pero coherente con RFC | 2001-01-01 |

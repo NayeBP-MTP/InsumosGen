@@ -67,7 +67,7 @@ def correo_valido(correo: str) -> bool:
     local, _, _dominio = correo.partition("@")
     return len(correo) <= 254 and len(local) <= 64 and bool(EMAIL_REGEX.match(correo))
 NOMBRE_INE_REGEX = re.compile(r"^[A-ZÁÉÍÓÚÜÑ]+( [A-ZÁÉÍÓÚÜÑ]+)*$")
-COLABORADOR_REGEX = re.compile(r"^[0-9]{2}$")
+COLABORADOR_REGEX = re.compile(r"^[0-9]$")
 CELULAR_REGEX = re.compile(r"^[0-9]{10}$")
 AJUSTES_INCOMPLETOS_TEXTO = "Completa los ajustes de usuario para continuar"
 ATRIBUCION = "Desarrollado por NayeBP-MTP"
@@ -1421,7 +1421,7 @@ class SelectorUI:
         nombre_entry.pack(fill="x", pady=(4, 10))
 
         tk.Label(
-            form, text="Número de colaborador (2 dígitos):", font=FONT_LABEL, bg=BG, anchor="w"
+            form, text="Número de colaborador (1 dígito, 0-9):", font=FONT_LABEL, bg=BG, anchor="w"
         ).pack(fill="x")
 
         colaborador_entry = tk.Entry(form, font=FONT_LABEL, width=25)
@@ -1613,7 +1613,7 @@ class SelectorUI:
                 )
                 return
             if not COLABORADOR_REGEX.match(colaborador):
-                error_label.config(text="El número de colaborador debe ser de 2 dígitos.")
+                error_label.config(text="El número de colaborador debe ser de 1 dígito (0-9).")
                 return
 
             self.celular_var.set(celular)
