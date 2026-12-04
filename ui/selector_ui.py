@@ -1,3 +1,4 @@
+import base64
 import json
 import math
 import re
@@ -25,12 +26,15 @@ from utils import updater
 from utils.catalog_db import CatalogDB
 from utils.vpn_check import verificar_vpn
 from utils.paths import app_data_dir
+from utils import photo_quality
 from utils.prereqs import faltantes as prerrequisitos_faltantes
 from utils.procesos import python_ejecutable
 from version import __version__
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+# Seam para pruebas: la calidad de la selfie se revisa con OpenCV y se cachea por archivo.
+evaluar_selfie = photo_quality.evaluar_selfie_cacheada
 RUN_CONFIG_PATH = app_data_dir() / "run_config.json"
 ENV_LEGADO = Path(__file__).resolve().parents[1] / ".env"
 INSUMOS = [
@@ -63,7 +67,7 @@ def correo_valido(correo: str) -> bool:
     local, _, _dominio = correo.partition("@")
     return len(correo) <= 254 and len(local) <= 64 and bool(EMAIL_REGEX.match(correo))
 NOMBRE_INE_REGEX = re.compile(r"^[A-ZÁÉÍÓÚÜÑ]+( [A-ZÁÉÍÓÚÜÑ]+)*$")
-COLABORADOR_REGEX = re.compile(r"^[0-9]{2}$")
+COLABORADOR_REGEX = re.compile(r"^[0-9]$")
 CELULAR_REGEX = re.compile(r"^[0-9]{10}$")
 AJUSTES_INCOMPLETOS_TEXTO = "Completa los ajustes de usuario para continuar"
 ATRIBUCION = "Desarrollado por NayeBP-MTP"
@@ -313,7 +317,9 @@ class SelectorUI:
             if not _lleno(ruta)
         ]
 
-        selfie_ok = _lleno(selfie)
+        calidad = evaluar_selfie(selfie) if _lleno(selfie) else None
+        aceptada = calidad is not None and not calidad.ok and calidad.utilizable             and photo_quality.esta_aceptada(selfie)
+        selfie_ok = calidad is not None and (calidad.ok or aceptada)
         ine_ok = not faltan_ine
         comprobante_ok = _lleno(Settings.COMPROBANTE_DOMICILIO_PATH)
         video_ok = _lleno(video) and selfie_ok and video.stat().st_mtime >= selfie.stat().st_mtime
@@ -326,7 +332,9 @@ class SelectorUI:
         else:
             video_detalle = "Es anterior a la foto de frente; vuelve a generarlo"
         return [
-            ("Foto de frente (selfie) cargada", selfie_ok, "" if selfie_ok else "Súbela con el botón de abajo"),
+            ("Foto de frente (selfie) cargada y con calidad", selfie_ok,
+             "Aceptada con advertencias de calidad" if aceptada else
+             ("" if selfie_ok else (calidad.resumen if calidad else "Súbela con el botón de abajo"))),
             ("Foto INE frontal y trasera cargadas", ine_ok,
              "" if ine_ok else "Falta la INE " + " y la INE ".join(faltan_ine)),
             ("Comprobante de domicilio cargado", comprobante_ok,
@@ -1207,6 +1215,157 @@ class SelectorUI:
         self.step1_frame.pack(fill="x")
         self._center_window(600, self._fixed_height)
 
+    _GUIA_FOTO = (
+        "Luz de frente: ponte frente a una ventana o lámpara. Nada de contraluz ni sombras en un lado.",
+        "Sin flash y sin reflejos en la cara.",
+        "Celular a la altura de los ojos y a un brazo de distancia: se ven cabeza y hombros.",
+        "Cara de frente, centrada, mirando a la cámara y con los ojos abiertos.",
+        "Sin lentes oscuros, gorra ni cubrebocas. Fondo liso y solo tú en la foto.",
+        "Foto original del celular (en vertical), no una captura ni una imagen reenviada por chat.",
+        "Debe ser la misma persona de la INE.",
+    )
+
+    def _mostrar_guia_foto(self, parent):
+        """Ventana con un esquema de cómo debe quedar la selfie y los consejos de captura."""
+        BG = "#f5f5f5"
+        win = tk.Toplevel(parent)
+        win.title("Cómo tomar la foto de frente")
+        win.configure(bg=BG)
+        win.resizable(False, False)
+        win.transient(parent)
+
+        lienzo = tk.Canvas(win, width=220, height=290, bg="#ffffff", highlightthickness=1,
+                           highlightbackground="#bdbdbd")
+        lienzo.grid(row=0, column=0, padx=16, pady=16, sticky="n")
+        # Marco de la foto, líneas de tercios y silueta: cara ≈ 40 % del alto, centrada, con hombros.
+        lienzo.create_rectangle(10, 10, 210, 280, outline="#9e9e9e")
+        for f in (1 / 3, 2 / 3):
+            lienzo.create_line(10 + 200 * f, 10, 10 + 200 * f, 280, fill="#e0e0e0", dash=(3, 3))
+            lienzo.create_line(10, 10 + 270 * f, 210, 10 + 270 * f, fill="#e0e0e0", dash=(3, 3))
+        lienzo.create_arc(30, 190, 190, 340, start=0, extent=180, fill="#cfd8dc", outline="#90a4ae")
+        lienzo.create_oval(70, 70, 150, 180, fill="#eceff1", outline="#2e7d32", width=3)
+        lienzo.create_oval(92, 108, 102, 116, fill="#546e7a")
+        lienzo.create_oval(118, 108, 128, 116, fill="#546e7a")
+        lienzo.create_arc(95, 135, 125, 165, start=200, extent=140, style="arc", outline="#546e7a", width=2)
+        lienzo.create_text(110, 55, text="cara ≈ 1/3 de la foto, centrada", fill="#2e7d32", font=("Segoe UI", 8))
+        lienzo.create_text(110, 268, text="cabeza y hombros", fill="#546e7a", font=("Segoe UI", 8))
+
+        texto = tk.Frame(win, bg=BG)
+        texto.grid(row=0, column=1, padx=(0, 16), pady=16, sticky="n")
+        tk.Label(texto, text="Para que el sistema detecte tu cara", font=("Segoe UI", 11, "bold"), bg=BG,
+                 anchor="w").pack(fill="x", pady=(0, 6))
+        for consejo in self._GUIA_FOTO:
+            tk.Label(texto, text="•  " + consejo, font=("Segoe UI", 9), bg=BG, wraplength=300, justify="left",
+                     anchor="w").pack(fill="x", pady=2)
+        tk.Button(win, text="Entendido", font=("Segoe UI", 9, "bold"), bg="#1565C0", fg="white", relief="flat",
+                  padx=14, pady=4, command=win.destroy).grid(row=1, column=0, columnspan=2, pady=(0, 14))
+        win.grab_set()
+        win.wait_window()
+
+    def _revisar_selfie(self, parent, origen: str, destino: str) -> bool:
+        """
+        Revisa la selfie elegida (vista previa con la cara marcada + cada check de calidad) y la guarda en
+        `destino` si pasa o, con fallos no duros, si el usuario la acepta de todos modos. Devuelve True si se guardó. El usuario puede elegir otra desde la revisión.
+        """
+        BG = "#f5f5f5"
+        destino = Path(destino)
+        resultado_final = {"guardada": False}
+
+        def _preparar(ruta_origen):
+            temporal = destino.with_name(destino.stem + ".nueva.jpeg")
+            photo_quality.normalizar_y_guardar(ruta_origen, temporal)
+            return temporal, photo_quality.evaluar_selfie(temporal)
+
+        temporal, resultado = _preparar(origen)
+
+        win = tk.Toplevel(parent)
+        win.title("Revisión de la foto de frente")
+        win.configure(bg=BG)
+        win.resizable(False, False)
+        win.transient(parent)
+
+        cuerpo = tk.Frame(win, bg=BG)
+        cuerpo.pack(padx=16, pady=(16, 8))
+        imagen = tk.Label(cuerpo, bg=BG)
+        imagen.grid(row=0, column=0, padx=(0, 16), sticky="n")
+        detalle = tk.Frame(cuerpo, bg=BG)
+        detalle.grid(row=0, column=1, sticky="n")
+        usar = tk.Button(win, text="Usar esta foto", font=("Segoe UI", 9, "bold"), bg="#1565C0", fg="white",
+                         relief="flat", padx=14, pady=4, disabledforeground="#e0e0e0")
+
+        def _pintar():
+            png = photo_quality.vista_previa_png(temporal, resultado)
+            imagen.image = tk.PhotoImage(data=base64.b64encode(png).decode("ascii"))
+            imagen.configure(image=imagen.image)
+            for hijo in detalle.winfo_children():
+                hijo.destroy()
+            if resultado.ok:
+                titulo, color = "✔ La foto cumple los checks", "#2e7d32"
+            elif resultado.utilizable:
+                titulo, color = "⚠ La foto tiene problemas que pueden hacer fallar la venta", "#ef6c00"
+            else:
+                titulo, color = "✘ La foto no sirve", "#c62828"
+            tk.Label(detalle, text=titulo, font=("Segoe UI", 11, "bold"), bg=BG, fg=color,
+                     anchor="w").pack(fill="x", pady=(0, 6))
+            if resultado.error:
+                tk.Label(detalle, text=resultado.error, font=("Segoe UI", 9), bg=BG, fg="#c62828", wraplength=320,
+                         justify="left", anchor="w").pack(fill="x")
+            for c in resultado.criterios:
+                marca, col = ("✔", "#2e7d32") if c.ok else (("✘", "#c62828") if c.bloqueante else ("⚠", "#ef6c00"))
+                tk.Label(detalle, text=f"{marca} {c.nombre} ({c.valor})", font=("Segoe UI", 9), bg=BG, fg=col,
+                         wraplength=320, justify="left", anchor="w").pack(fill="x")
+                if not c.ok:
+                    tk.Label(detalle, text=c.consejo, font=("Segoe UI", 8), bg=BG, fg="#616161", wraplength=320,
+                             justify="left", anchor="w", padx=14).pack(fill="x", pady=(0, 3))
+            if resultado.ok:
+                usar.configure(text="Usar esta foto", bg="#1565C0", state="normal")
+            elif resultado.utilizable:
+                usar.configure(text="Usar de todos modos", bg="#ef6c00", state="normal")
+            else:
+                usar.configure(text="Usar esta foto", bg="#1565C0", state="disabled")
+
+        def _usar():
+            os.replace(temporal, destino)
+            if resultado.ok:
+                photo_quality.quitar_aceptacion(destino)
+            else:
+                photo_quality.marcar_aceptada(destino)
+            resultado_final["guardada"] = True
+            win.destroy()
+
+        def _otra():
+            nonlocal temporal, resultado
+            ruta = filedialog.askopenfilename(
+                parent=win, title="Foto de frente (selfie)",
+                filetypes=[("Imágenes", "*.jpg *.jpeg *.png"), ("Todos", "*.*")]
+            )
+            if not ruta:
+                return
+            try:
+                temporal, resultado = _preparar(ruta)
+            except Exception as exc:
+                messagebox.showerror("Foto", f"No se pudo cargar la imagen: {exc}", parent=win)
+                return
+            _pintar()
+
+        botones = tk.Frame(win, bg=BG)
+        botones.pack(pady=(0, 14))
+        usar.configure(command=_usar)
+        usar.pack(in_=botones, side="left", padx=4)
+        tk.Button(botones, text="Elegir otra foto…", font=("Segoe UI", 9), relief="flat", bg="#e3f2fd", padx=10,
+                  pady=4, command=_otra).pack(side="left", padx=4)
+        tk.Button(botones, text="ⓘ Guía", font=("Segoe UI", 9), relief="flat", bg="#e3f2fd", padx=10, pady=4,
+                  command=lambda: self._mostrar_guia_foto(win)).pack(side="left", padx=4)
+        tk.Button(botones, text="Cancelar", font=("Segoe UI", 9), relief="flat", padx=10, pady=4,
+                  command=win.destroy).pack(side="left", padx=4)
+
+        _pintar()
+        win.grab_set()
+        win.wait_window()
+        if temporal.exists():  # cancelada, o la foto temporal sobrante
+            temporal.unlink()
+        return resultado_final["guardada"]
+
     def _open_settings_dialog(self):
         BG = "#f5f5f5"
         ACCENT = "#1565C0"
@@ -1262,7 +1421,7 @@ class SelectorUI:
         nombre_entry.pack(fill="x", pady=(4, 10))
 
         tk.Label(
-            form, text="Número de colaborador (2 dígitos):", font=FONT_LABEL, bg=BG, anchor="w"
+            form, text="Número de colaborador (1 dígito, 0-9):", font=FONT_LABEL, bg=BG, anchor="w"
         ).pack(fill="x")
 
         colaborador_entry = tk.Entry(form, font=FONT_LABEL, width=25)
@@ -1275,7 +1434,7 @@ class SelectorUI:
         checks_frame = tk.Frame(form, bg=BG)
         checks_frame.pack(fill="x", pady=(4, 0))
 
-        def _subir(destino: str, titulo: str):
+        def _subir(destino: str, titulo: str, revisar_cara: bool = False):
             ruta = filedialog.askopenfilename(
                 parent=dialog, title=titulo,
                 filetypes=[("Imágenes", "*.jpg *.jpeg *.png"), ("Todos", "*.*")]
@@ -1283,10 +1442,12 @@ class SelectorUI:
             if not ruta:
                 return
             try:
-                from PIL import Image
-                Path(destino).parent.mkdir(parents=True, exist_ok=True)
-                with Image.open(ruta) as img:
-                    img.convert("RGB").save(destino, "JPEG", quality=95)
+                if revisar_cara:
+                    # La selfie solo se guarda si el usuario la revisa y pasa los checks de calidad.
+                    if not self._revisar_selfie(dialog, ruta, destino):
+                        return
+                else:
+                    photo_quality.normalizar_y_guardar(ruta, destino, lado_max=0)
             except Exception as exc:
                 error_label.config(text=f"No se pudo cargar la imagen: {exc}")
                 return
@@ -1350,7 +1511,8 @@ class SelectorUI:
                 fila.pack(fill="x", pady=(0, 4))
                 if i == 0:
                     _boton(fila, "Subir foto de frente…", lambda: _subir(
-                        Settings.LEGALARIO_SELFIE_IMAGE_PATH, "Foto de frente (selfie)"))
+                        Settings.LEGALARIO_SELFIE_IMAGE_PATH, "Foto de frente (selfie)", revisar_cara=True))
+                    _boton(fila, "ⓘ Cómo tomar la foto", lambda: self._mostrar_guia_foto(dialog))
                 elif i == 1:
                     _boton(fila, "Subir INE frontal…", lambda: _subir(
                         Settings.LEGALARIO_FRONT_IMAGE_PATH, "INE frontal"))
@@ -1451,7 +1613,7 @@ class SelectorUI:
                 )
                 return
             if not COLABORADOR_REGEX.match(colaborador):
-                error_label.config(text="El número de colaborador debe ser de 2 dígitos.")
+                error_label.config(text="El número de colaborador debe ser de 1 dígito (0-9).")
                 return
 
             self.celular_var.set(celular)
