@@ -193,6 +193,10 @@ def _ejecutar_fase(
     # siempre (data/run_results[_cf].json) y run.py nunca lo encuentra en la ruta
     # aislada que espera — reporta "Falló" aunque la venta sí haya terminado bien.
     env["PROVIDIGITAL_RUN_RESULTS_PATH"] = str(results_path)
+    # El log del subproceso se lee como UTF-8: sin esto pytest escribe en cp1252 y
+    # las tildes/ñ salen como "�".
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     if run_id:
         # Etiqueta legible para la ventana de progreso (ver ui/progress_ui.py):
         # distingue de qué lote/agencia viene cada paso cuando varios corren a
