@@ -45,7 +45,7 @@ def _completar_ajustes(ui, monkeypatch):
     ui.celular_var.set("5530262844")
     ui.correo_var.set("prueba@providigital.com")
     ui.nombre_ine_var.set("NAYELI BENITEZ PEREZ")
-    ui.colaborador_var.set("04")
+    ui.colaborador_var.set("4")
     monkeypatch.setattr(ui, "_estado_archivos", lambda: [("archivo", True, "")])
 
 
