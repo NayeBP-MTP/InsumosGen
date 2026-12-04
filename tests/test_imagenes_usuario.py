@@ -7,7 +7,7 @@ import pytest
 
 from config.settings import Settings
 from ui.selector_ui import SelectorUI
-from utils import paths
+from utils import paths, photo_quality
 
 
 @pytest.fixture
@@ -23,6 +23,12 @@ def rutas(tmp_path, monkeypatch):
     for atributo, nombre in nombres.items():
         monkeypatch.setattr(Settings, atributo, str(tmp_path / nombre))
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def calidad_selfie_ok(monkeypatch):
+    """Estos tests ponen archivos de relleno (b"x"): la calidad de la selfie se prueba en test_photo_quality."""
+    monkeypatch.setattr("ui.selector_ui.evaluar_selfie", lambda _ruta: photo_quality.ResultadoFoto())
 
 
 def _crear(carpeta, nombre, mtime=None):
@@ -130,3 +136,44 @@ def test_el_script_del_video_arranca_como_lo_lanza_ajustes(tmp_path):
     assert proceso.returncode != 0
     assert "ModuleNotFoundError" not in proceso.stderr
     assert "No existe la imagen base" in proceso.stderr
+
+
+def test_selfie_sin_calidad_no_cuenta_como_cargada(rutas, monkeypatch):
+    for nombre in ("selfie.jpeg", "ine_frente.jpeg", "ine_tras.jpeg", "comprobante.jpeg", "selfie.y4m"):
+        _crear(rutas, nombre, mtime=1000)
+    malo = photo_quality.ResultadoFoto(criterios=[
+        photo_quality.Criterio("brillo", "Iluminación adecuada", False, "brillo 30/255", "Muy oscura.")
+    ])
+    monkeypatch.setattr("ui.selector_ui.evaluar_selfie", lambda _ruta: malo)
+
+    selfie = SelectorUI._estado_archivos()[0]
+
+    assert selfie[1] is False
+    assert "Muy oscura" in selfie[2]
+
+
+def test_selfie_con_fallos_no_duros_se_acepta_si_el_usuario_la_confirmo(rutas, monkeypatch):
+    for nombre in ("selfie.jpeg", "ine_frente.jpeg", "ine_tras.jpeg", "comprobante.jpeg", "selfie.y4m"):
+        _crear(rutas, nombre, mtime=1000)
+    suave = photo_quality.ResultadoFoto(criterios=[
+        photo_quality.Criterio("brillo", "Iluminación adecuada", False, "brillo 30/255", "Muy oscura.")
+    ])
+    monkeypatch.setattr("ui.selector_ui.evaluar_selfie", lambda _ruta: suave)
+    assert SelectorUI._estado_archivos()[0][1] is False
+
+    photo_quality.marcar_aceptada(rutas / "selfie.jpeg")
+
+    selfie = SelectorUI._estado_archivos()[0]
+    assert selfie[1] is True
+    assert "advertencias" in selfie[2]
+
+
+def test_selfie_con_fallo_duro_no_se_acepta_ni_confirmada(rutas, monkeypatch):
+    _crear(rutas, "selfie.jpeg", mtime=1000)
+    duro = photo_quality.ResultadoFoto(criterios=[
+        photo_quality.Criterio("cara", "Una sola cara visible", False, "0 caras", "Sin cara.", duro=True)
+    ])
+    monkeypatch.setattr("ui.selector_ui.evaluar_selfie", lambda _ruta: duro)
+    photo_quality.marcar_aceptada(rutas / "selfie.jpeg")
+
+    assert SelectorUI._estado_archivos()[0][1] is False
