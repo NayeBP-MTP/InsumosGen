@@ -444,7 +444,7 @@ El código reutiliza funciones compartidas de `tests/test_login.py`: `_flujo_met
 `utils/offer_id_allocator.py` (`OfferIdAllocator`), mismo patrón que `utils/birthdate_allocator.py`: SQLite en `data/generated_offer_ids.sqlite3` (tabla `used_offer_ids`), transacción `EXCLUSIVE` para ser seguro entre ejecuciones paralelas.
 
 - `calcular_semana(hoy)`: semana `AAAASS` con corte cada miércoles (se desplaza la fecha 2 días atrás antes de calcular la semana ISO estándar).
-- `get_unique_ids(branch, hoy)`: retorna `{idOferta, Customer_Id, Agreement_Num, semana}` únicos para el mes actual, iterando `persona` (0-9) y `consecutivo` (1-999) hasta encontrar una combinación libre. Las fórmulas de cada id están en el documento de contexto.
+- `get_unique_ids(branch, colaborador, hoy, consulta_max)`: retorna `{idOferta, Customer_Id, Agreement_Num, semana}` únicos para el mes actual. `colaborador` (1 dígito, 0-9, de Ajustes) es el quinto dígito de `idOferta`; el allocator solo itera `consecutivo` (1-999) hasta encontrar uno libre. `consulta_max` (p. ej. `OfferRepository.max_id_oferta_en_rango`) se llama una sola vez, antes de tomar el candado de SQLite, y el consecutivo arranca por encima del mayor `idOferta` que ese colaborador ya tiene en botDB. Lanza `ValueError` si el colaborador no es un solo dígito. `OfferRepository.insert_offer` inserta solo si el `idOferta` no existe (una sentencia con `UPDLOCK, HOLDLOCK`) y lanza `OfferIdTakenError` si otra persona lo ocupó; `_insertar_oferta_cf` reintenta con el siguiente consecutivo (hasta 5 veces). `delete_offer(idOferta, Customer_Id, nombreCliente)` borra solo la fila propia y no vendida. Las fórmulas de cada id están en el documento de contexto.
 - **Validado:** dos llamadas consecutivas a `get_unique_ids(branch=2025)` el 22/09/2026 devolvieron `idOferta=26090001` / `26090002` (consecutivo incrementado correctamente, sin colisión) y `semana=202638` en ambos casos.
 
 #### Lógica de generación (pseudocódigo original de diseño)
@@ -453,12 +453,12 @@ El código reutiliza funciones compartidas de `tests/test_login.py`: `_flujo_met
 def construir_oferta(agencia: str, monto: float, es_refin: bool, nombre_cliente: str) -> OfferData:
     hoy = datetime.now()
     aamm = hoy.strftime("%y%m")
-    id_persona = generar_id_persona()
-    consecutivo = generar_consecutivo(id_persona)
+    colaborador = Settings.NUMERO_COLABORADOR  # 1 dígito, de Ajustes
+    consecutivo = generar_consecutivo(colaborador)
     branch = agencia[:4]
-    id_oferta = int(f"{aamm}{id_persona}{consecutivo}")
-    customer_id = int(f"{branch}{aamm}{id_persona}{consecutivo}")
-    agreement_num = int(f"{aamm}{id_persona}{consecutivo}")
+    id_oferta = int(f"{aamm}{colaborador}{consecutivo}")
+    customer_id = int(f"{branch}{aamm}{colaborador}{consecutivo}")
+    agreement_num = int(f"{aamm}{colaborador}{consecutivo}")
     ...
 ```
 

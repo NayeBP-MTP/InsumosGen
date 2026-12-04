@@ -64,7 +64,7 @@ que la venta CF terminó (no hay modal "Aceptar").
 
 | Columna | Origen | Regla |
 |---|---|---|
-| `idOferta` | Generado | `AAMM` (año+mes a 2 dígitos) + identificador único de 1 dígito por persona + consecutivo de 3 dígitos. Ej. `26094007` = `26`(año)+`09`(mes)+`4`(id persona)+`007`(consecutivo) |
+| `idOferta` | Generado | `AAMM` (año+mes a 2 dígitos) + número de colaborador (1 dígito, 0-9) + consecutivo de 3 dígitos. Ej. `26094007` = `26`(año)+`09`(mes)+`4`(colaborador)+`007`(consecutivo). El colaborador es quien corre la app (se captura en Ajustes); cada persona tiene un dígito asignado en orden desde 0, sin repetirse, para que nadie genere el mismo `idOferta` en la tabla compartida |
 | `nombreCliente` | Generado | Nombre único por ejecución, para poder buscarlo en el front. Ver §5 (nombres) |
 | `porcentajeCalidadCliente` | Variable | Originalmente fijo `80.0`; la automatización usa un valor entre 60 y 95 |
 | `montoOferta` | Parametrizable | Monto de la oferta (`8500` en la plantilla). Sujeto al tope por agencia (§3) |
@@ -79,8 +79,8 @@ que la venta CF terminó (no hay modal "Aceptar").
 | `EstatusComentario` | Fijo | `NULL` |
 | `descOferta` | Generado | Texto de negocio: `TARIFA MÁX {monto} {AGREGAR\|REFIN!} {plazo1}/{tasa1} A`. La palabra AGREGAR/REFIN! la elige el usuario en el menú (panel "Oferta" → Tipo de oferta, `Settings.TIPO_OFERTA`). Ejemplo de plantilla completa (con `Agreement_Num` y segundo plazo, no reproducido por la automatización): `TARIFA MÁX 700 REFIN! 260010111 21000/65 D` |
 | `semana` | Generado | Semana ISO del año actual, con corte cada **miércoles** (formato `AAAASS`, ej. `202633`) |
-| `Customer_Id` | Generado | `branchOferta`(4) + `AAMM`(4) + id-persona(1) + consecutivo(4) |
-| `Agreement_Num` | Generado | `AAMM`(4) + id-persona(1) + consecutivo(4) |
+| `Customer_Id` | Generado | `branchOferta`(4) + `AAMM`(4) + colaborador(1) + consecutivo(4) |
+| `Agreement_Num` | Generado | `AAMM`(4) + colaborador(1) + consecutivo(4) |
 | `Agreement_Id` | Fijo/`NULL` | `NULL` salvo caso específico |
 | `Agreement_Db_Id` | Fijo/`NULL` | `NULL` salvo caso específico |
 | `Agreement_Balance` | Parametrizable | Saldo del contrato (Settlement_Balance), puede ser `NULL` |
@@ -116,10 +116,10 @@ La plantilla original de `offers.sql` planteaba hipótesis que los registros rea
   `InsumosGen/CONTEXT.md` **y** un INSERT real (`InsumosGen/output/Ofertas240826.sql`, ejemplo
   `idOferta=26084052` → `Agreement_Num=510264052`, visible también dentro de `descOferta`:
   `TARIFA MÁX 700 REFIN! 510264052 9000/32 A S`):
-  `'510' + AA (2 primeros dígitos de idOferta) + últimos 4 dígitos de idOferta (persona+consecutivo)`.
+  `'510' + AA (2 primeros dígitos de idOferta) + últimos 4 dígitos de idOferta (colaborador+consecutivo)`.
   Ese mismo número se repite en `descOferta` justo después de `REFIN!`. **Nota:** esta fórmula no
   tiene relación con la que trae `utils/offer_id_allocator.py` en su docstring
-  (`AAMM + persona + consecutivo`, para dar unicidad interna); ese valor del allocator no se
+  (`AAMM + colaborador + consecutivo`, para dar unicidad interna); ese valor del allocator no se
   escribe en `dbo.Ofertas.Agreement_Num` — el campo real se calcula aparte a partir de `idOferta`.
 
 #### Sección observada por agencia (nivel de confianza)
@@ -137,10 +137,10 @@ La plantilla original de `offers.sql` planteaba hipótesis que los registros rea
 Las agencias con **1 sola muestra** vienen de archivos de generación de insumos (`InsumosGen/generadores/`), no de una fuente validada contra UAT; conviene confirmarlas antes de depender de ellas para una venta real.
 
 ### Reglas de los identificadores únicos
-- `idOferta` = `AAMM(4) + persona(1) + consecutivo(3)` → 8 dígitos
-- `Customer_Id` = `branch(4) + AAMM(4) + persona(1) + consecutivo(4)` → 13 dígitos
-- `persona` (0-9) y `consecutivo` (1-999) identifican de forma única la oferta dentro del mes.
-- `Agreement_Num` real de `dbo.Ofertas` **no** usa esta pareja persona/consecutivo por separado:
+- `idOferta` = `AAMM(4) + colaborador(1) + consecutivo(3)` → 8 dígitos
+- `Customer_Id` = `branch(4) + AAMM(4) + colaborador(1) + consecutivo(4)` → 13 dígitos
+- `colaborador` (0-9, un solo dígito; son 10 cupos asignados en orden a cada persona, sin traslapes) y `consecutivo` (1-999) identifican de forma única la oferta dentro del mes. El allocator exige el colaborador (`Settings.NUMERO_COLABORADOR`), arranca por encima del mayor `idOferta` de ese colaborador en `botDB.dbo.Ofertas` y el insert se rechaza si el `idOferta` ya existe (la tabla **no** tiene unicidad sobre `idOferta`; sin esa comprobación aceptaría el duplicado en silencio). Por la misma razón, el borrado de ofertas fallidas exige también `Customer_Id` y `nombreCliente` y solo toca filas no vendidas. Un colaborador tiene como máximo 999 ofertas por mes.
+- `Agreement_Num` real de `dbo.Ofertas` **no** usa esta pareja colaborador/consecutivo por separado:
   se deriva directo de `idOferta` con la fórmula de la sección anterior
   (`'510' + AA + últimos 4 dígitos de idOferta`), y solo aplica a ofertas REFIN.
 - **Semana:** `AAAASS` = año ISO + semana ISO de 2 dígitos, pero la semana avanza cada
@@ -164,7 +164,7 @@ Las agencias con **1 sola muestra** vienen de archivos de generación de insumos
 - Template exacto de `descOferta`: si además de AGREGAR/REFIN! debe incluir `Agreement_Num`,
   un segundo `{plazo}/{tasa}` y el sufijo `A N{n}` de la plantilla original, y reglas de
   `plazo`/`tasa` según el tipo de oferta.
-- Si `id_persona`/`consecutivo` deben ser thread-safe entre corridas paralelas (hoy lo son
+- Si `colaborador`/`consecutivo` deben ser thread-safe entre corridas paralelas (hoy lo son
   por SQLite con transacción `EXCLUSIVE`, igual que `BirthdateAllocator`).
 - Confirmar la sección de las agencias con una sola muestra (Tijuana 0002, Aguascalientes 234,
   Zacatecas 238/239) y llenar las que no tienen ninguna evidencia (Izcalli 009/010, Tijuana
