@@ -133,18 +133,27 @@ def _leer_resultados(tipo: str, run_id: str = None) -> list:
 
 
 def _borrar_ofertas_fallidas(huerfanas: list) -> None:
-    """Borra de botDB las ofertas CF de intentos que no terminaron en venta."""
+    """
+    Borra de botDB las ofertas CF de intentos que no terminaron en venta. Cada elemento
+    es un dict {idOferta, Customer_Id, nombreCliente}: idOferta solo no identifica la
+    fila (tabla compartida, sin unicidad), así que se borra solo la que coincide en los tres.
+    """
     if not huerfanas:
         return
     from services.offer_repository import OfferRepository
 
     repo = OfferRepository()
-    for id_oferta in list(huerfanas):
+    for oferta in list(huerfanas):
+        id_oferta = oferta["idOferta"]
         try:
-            repo.delete_offer(id_oferta)
-            print(f"Oferta fallida {id_oferta} eliminada de botDB")
-            Progress.emit(f"Oferta fallida {id_oferta} eliminada de botDB", "info")
-            huerfanas.remove(id_oferta)
+            borradas = repo.delete_offer(id_oferta, oferta["Customer_Id"], oferta["nombreCliente"])
+            if borradas:
+                print(f"Oferta fallida {id_oferta} eliminada de botDB")
+                Progress.emit(f"Oferta fallida {id_oferta} eliminada de botDB", "info")
+            else:
+                print(f"Oferta fallida {id_oferta}: no se borró nada (ya no existe o está vendida)")
+                Progress.emit(f"Oferta fallida {id_oferta}: no se borró nada (ya no existe o está vendida)", "info")
+            huerfanas.remove(oferta)
         except Exception as exc:
             print(f"No se pudo eliminar la oferta {id_oferta}: {exc}")
             Progress.emit(f"No se pudo eliminar la oferta {id_oferta}: {exc}", "error")
@@ -305,8 +314,15 @@ def _ejecutar_ventas_en_paralelo(
                     # El propio resultado trae el idOferta aunque haya fallado
                     # (ver tests/test_login_cf.py) — así se sabe qué oferta CF
                     # quedó huérfana en botDB sin tocar la tabla global de IDs.
-                    if tipo == "CF" and res and res.get("idOferta"):
-                        huerfanas.append(res["idOferta"])
+                    if (
+                        tipo == "CF" and res and res.get("idOferta")
+                        and res.get("Customer_Id") is not None and res.get("nombreCliente")
+                    ):
+                        huerfanas.append({
+                            "idOferta": res["idOferta"],
+                            "Customer_Id": res["Customer_Id"],
+                            "nombreCliente": res["nombreCliente"],
+                        })
 
                 registros.append({
                     "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -456,7 +472,7 @@ def main():
             sys.exit(1)
 
         ronda = 0
-        huerfanas = []  # idOferta CF de intentos fallidos, pendientes de borrar
+        huerfanas = []  # ofertas CF ({idOferta, Customer_Id, nombreCliente}) de intentos fallidos, pendientes de borrar
         while True:
             ronda += 1
             Progress.reset()

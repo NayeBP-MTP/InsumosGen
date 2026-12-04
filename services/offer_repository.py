@@ -50,6 +50,10 @@ class OfferData:
             self.FechaActualizacion = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
 
 
+class OfferIdTakenError(Exception):
+    """El idOferta ya existe en dbo.Ofertas (otra persona lo insertó): no se insertó nada."""
+
+
 class OfferRepository:
     """
     Acceso a la tabla botDB.dbo.Ofertas usada por el flujo de Cliente Frecuente.
@@ -88,19 +92,44 @@ class OfferRepository:
         return True
 
     def insert_offer(self, offer: OfferData) -> None:
-        """Inserta una fila en dbo.Ofertas a partir de un OfferData."""
+        """
+        Inserta una fila en dbo.Ofertas a partir de un OfferData, solo si ese idOferta
+        todavía no existe. dbo.Ofertas no tiene restricción de unicidad sobre idOferta
+        (acepta duplicados sin error), así que la comprobación y el insert van en UNA
+        sentencia con UPDLOCK/HOLDLOCK, para que dos inserciones simultáneas no puedan
+        colarse ambas. Lanza OfferIdTakenError si el idOferta ya estaba ocupado.
+        """
         columns = [f.name for f in fields(offer)]
         values = [getattr(offer, name) for name in columns]
 
         columns_sql = ", ".join(f"[{name}]" for name in columns)
         placeholders_sql = ", ".join("?" for _ in columns)
 
-        query = f"INSERT INTO [dbo].[Ofertas] ({columns_sql}) VALUES ({placeholders_sql})"
+        query = (
+            f"INSERT INTO [dbo].[Ofertas] ({columns_sql}) "
+            f"SELECT {placeholders_sql} "
+            "WHERE NOT EXISTS (SELECT 1 FROM [dbo].[Ofertas] WITH (UPDLOCK, HOLDLOCK) "
+            "WHERE [idOferta] = ?)"
+        )
 
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute(query, values)
+            cursor.execute(query, values + [offer.idOferta])
+            insertadas = cursor.rowcount
             conn.commit()
+        if insertadas == 0:
+            raise OfferIdTakenError(
+                f"idOferta={offer.idOferta} ya existe en botDB (de otra oferta); no se insertó"
+            )
+
+    def max_id_oferta_en_rango(self, desde: int, hasta: int) -> int:
+        """Mayor idOferta de dbo.Ofertas dentro de [desde, hasta]; 0 si no hay ninguno."""
+        with self._get_connection() as conn:
+            fila = conn.execute(
+                "SELECT MAX([idOferta]) FROM [dbo].[Ofertas] WHERE [idOferta] BETWEEN ? AND ?",
+                (desde, hasta),
+            ).fetchone()
+        return int(fila[0]) if fila and fila[0] is not None else 0
 
     def offer_exists(self, id_oferta: int) -> bool:
         """Comprueba si ya existe una oferta con ese idOferta (para evitar duplicados)."""
@@ -174,12 +203,23 @@ class OfferRepository:
             f"{ultimo_error}"
         )
 
-    def delete_offer(self, id_oferta: int) -> None:
-        """Elimina una oferta por idOferta. Uso previsto: limpieza de datos de prueba."""
+    def delete_offer(self, id_oferta: int, customer_id: int, nombre_cliente: str) -> int:
+        """
+        Elimina una oferta propia (limpieza de datos de prueba). Como idOferta no es
+        único en la tabla compartida, solo borra la fila que coincide también en
+        Customer_Id y nombreCliente y que no está vendida (VendidaProvidigital IS NULL):
+        nunca la oferta de otra persona con el mismo idOferta. Devuelve las filas borradas.
+        """
         with self._get_connection() as conn:
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM [dbo].[Ofertas] WHERE [idOferta] = ?", (id_oferta,))
+            cursor.execute(
+                "DELETE FROM [dbo].[Ofertas] WHERE [idOferta] = ? AND [Customer_Id] = ? "
+                "AND [nombreCliente] = ? AND [VendidaProvidigital] IS NULL",
+                (id_oferta, customer_id, nombre_cliente),
+            )
+            borradas = cursor.rowcount
             conn.commit()
+        return borradas
 
 
 if __name__ == "__main__":
