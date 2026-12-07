@@ -321,9 +321,9 @@ def configurar(selector, monkeypatch, tmp_path):
     avisos = []
     monkeypatch.setattr(selector_ui.messagebox, "showwarning", lambda *a, **k: avisos.append(a))
     monkeypatch.setattr(selector_ui, "verificar_vpn", lambda **k: (True, []))
-    selector.user_settings.update(nombre_ine="NAYELI BENITEZ PEREZ", numero_colaborador="04")
+    selector.user_settings.update(nombre_ine="NAYELI BENITEZ PEREZ", numero_colaborador="4")
     selector.nombre_ine_var.set("NAYELI BENITEZ PEREZ")
-    selector.colaborador_var.set("04")
+    selector.colaborador_var.set("4")
     selector.celular_var.set("5530262844")
     selector.correo_var.set("prueba@providigital.com")
     return avisos
@@ -357,3 +357,17 @@ def test_confirmar_venta_nunca_lleva_receta(selector, monkeypatch, tmp_path):
     selector._on_confirm()
     assert selector.confirmed
     assert "receta" not in json.loads(selector.config_path.read_text(encoding="utf-8"))["ventas_batches"][0]
+
+
+def test_confirmar_oferta_incluye_el_numero_de_colaborador(selector, monkeypatch, tmp_path):
+    """El flujo OF genera idOferta con el colaborador como quinto dígito: debe viajar en su config."""
+    import json
+
+    avisos = configurar(selector, monkeypatch, tmp_path)
+    monkeypatch.setattr(selector, "_ajustes_completos", lambda: (True, []))
+    elegir(selector, "Oferta (solo inserción en BD)")
+    selector.ofertas_rows[0]["agencia_var"].set(selector.agencias[0]["label"])
+    selector._on_confirm()
+    assert avisos == [] and selector.confirmed
+    config = json.loads(selector.config_path.read_text(encoding="utf-8"))
+    assert config["numero_colaborador"] == "4" and config["ventas"] == {"OF": 1}

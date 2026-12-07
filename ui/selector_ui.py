@@ -1939,6 +1939,9 @@ class SelectorUI:
             config = {
                 "ventas":         ventas,
                 "ofertas":        ofertas_cfg,
+                # El quinto dígito de idOferta es el número de colaborador: sin él la oferta
+                # no se puede generar (utils/offer_id_allocator.py lo exige).
+                "numero_colaborador": self.colaborador_var.get(),
                 "tomar_capturas": False,
             }
         elif insumo == "AGENCIA":
