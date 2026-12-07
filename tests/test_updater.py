@@ -1,8 +1,10 @@
+import time
 import hashlib
 import io
 import json
 import zipfile
 from urllib.error import HTTPError
+import tkinter as tk
 
 import pytest
 
@@ -315,3 +317,79 @@ def test_tras_actualizar_se_avisa_del_resultado(ui, monkeypatch, ok, funcion):
     ui._tras_actualizar()
 
     assert avisos and "texto" in avisos[0]
+
+
+# --- "Buscar actualizaciones" solo en la app instalada -------------------------------------------------------
+
+def _boton_buscar_de_ajustes(ui):
+    """Abre Ajustes (que bloquea con wait_window), localiza el botón y cierra el diálogo."""
+    visto = {}
+
+    def _inspeccionar():
+        dialogo = next(w for w in ui.root.winfo_children() if isinstance(w, tk.Toplevel))
+
+        def _buscar(widget):
+            for hijo in widget.winfo_children():
+                if isinstance(hijo, tk.Button) and hijo.cget("text") == "Buscar actualizaciones":
+                    return hijo
+                encontrado = _buscar(hijo)
+                if encontrado:
+                    return encontrado
+
+        boton = _buscar(dialogo)
+        visto["estado"] = str(boton.cget("state"))
+        visto["comando"] = boton.invoke
+        visto["textos"] = [w.cget("text") for w in _todos(dialogo) if isinstance(w, tk.Label)]
+        visto["invocar"] = boton.invoke()
+        dialogo.destroy()
+
+    def _todos(widget):
+        for hijo in widget.winfo_children():
+            yield hijo
+            yield from _todos(hijo)
+
+    ui.root.after(300, _inspeccionar)
+    ui._open_settings_dialog()
+    return visto
+
+
+def test_en_desarrollo_buscar_actualizaciones_esta_deshabilitado_y_no_consulta(ui, monkeypatch):
+    monkeypatch.setattr(selector_ui, "app_instalada", lambda: False)
+    consultas = []
+    monkeypatch.setattr(updater, "comprobar", lambda *a, **k: consultas.append(1))
+    visto = _boton_buscar_de_ajustes(ui)
+    assert visto["estado"] == "disabled"
+    assert "Solo disponible en la app instalada." in visto["textos"]
+    assert consultas == []
+
+
+def test_en_la_app_instalada_buscar_actualizaciones_esta_habilitado(ui, monkeypatch):
+    monkeypatch.setattr(selector_ui, "app_instalada", lambda: True)
+    monkeypatch.setattr(updater, "comprobar", lambda *a, **k: _nueva())
+    visto = _boton_buscar_de_ajustes(ui)
+    assert visto["estado"] == "normal"
+    assert "Solo disponible en la app instalada." not in visto["textos"]
+
+
+# --- Comprobación automática al arrancar: solo en la app instalada ----------------------------------------------
+
+def _consultas_al_arrancar(ui, monkeypatch, instalada):
+    consultas = []
+    monkeypatch.setattr(selector_ui, "app_instalada", lambda: instalada)
+    monkeypatch.setattr(updater, "comprobar_al_arrancar", lambda *a, **k: consultas.append(1))
+    ui._iniciar_comprobacion_arranque()
+    for _ in range(40):  # el hilo de la consulta es un daemon: se le da un momento
+        ui.root.update()
+        if consultas:
+            break
+        time.sleep(0.05)
+    return consultas
+
+
+def test_en_desarrollo_no_se_consulta_github_al_arrancar(ui, monkeypatch):
+    assert _consultas_al_arrancar(ui, monkeypatch, instalada=False) == []
+    assert ui._comprobacion_lista and ui._resultado_arranque is None
+
+
+def test_en_la_app_instalada_si_se_consulta_al_arrancar(ui, monkeypatch):
+    assert _consultas_al_arrancar(ui, monkeypatch, instalada=True) == [1]
