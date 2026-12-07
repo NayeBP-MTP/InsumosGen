@@ -194,7 +194,7 @@ def _ejecutar_fase(
     if tipo not in ("OF", "AGENCIA"):
         etiqueta += " sin seguro" if not run_config.get("con_seguro", True) else " con seguro"
         if run_config.get("agencia_label"):
-            etiqueta += f" — {run_config['agencia_label']}"
+            etiqueta += f" en {run_config['agencia_label']}"
     print(f"\n>>> Fase {tipo}: {ciclos} operación(es)")
     Progress.emit(f"{etiqueta}: {ciclos} operación(es)", "fase")
 

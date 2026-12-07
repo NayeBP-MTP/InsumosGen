@@ -82,7 +82,7 @@ class SelectorUI:
         self.config_path = config_path or RUN_CONFIG_PATH
 
         self.root = tk.Tk()
-        self.root.title(f"InsumosGen v{__version__} — Configuración de Ejecución")
+        self.root.title(f"InsumosGen v{__version__}: Configuración de ejecución")
         self.root.resizable(False, False)
         self._icon_img = self._make_snowflake_icon()
         self.root.iconphoto(True, self._icon_img)

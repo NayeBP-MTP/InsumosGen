@@ -59,7 +59,7 @@ class TestCrearEstructuraAgencia:
         for ciclo, cfg in enumerate(agencias_config, start=1):
             sucursal = get_sucursal_by_nombre(cfg["sucursal"])
             with allure.step(
-                f"Agencia {ciclo} de {total} — {cfg['sucursal']} / "
+                f"Agencia {ciclo} de {total}: {cfg['sucursal']} / "
                 f"{'DM/AM nuevo' if cfg['modo'] == 'nuevo' else 'DM/AM existente'}"
             ):
                 try:
@@ -73,7 +73,7 @@ class TestCrearEstructuraAgencia:
                         **resultado,
                     })
                     Progress.emit(
-                        f"Agencia {ciclo}/{total} ({cfg['sucursal']}) creada — "
+                        f"Agencia {ciclo}/{total} ({cfg['sucursal']}) creada: "
                         f"Agency_Id {resultado['agency_id']}, estrella {resultado['star_name']}, "
                         f"DM {resultado['dm_code']}, AM {resultado['am_text']}",
                         "ok",

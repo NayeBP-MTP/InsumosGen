@@ -344,7 +344,7 @@ def _ejecutar_venta_cf(driver, numero_ciclo: int, contexto_falla: dict = None) -
 @allure.story("Venta Cliente Frecuente")
 class TestLoginProvidentCF:
 
-    @allure.title("Ventas automatizadas Cliente Frecuente — ciclos múltiples")
+    @allure.title("Ventas automatizadas Cliente Frecuente: ciclos múltiples")
     def test_login_exitoso_cf(self, driver):
         total = Settings.CICLOS
         resultados = []

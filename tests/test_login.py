@@ -1025,7 +1025,7 @@ def _obtener_folio_finalizacion(interceptor):
 @allure.story("Autenticación exitosa")
 class TestLoginProvident:
 
-    @allure.title("Ventas automatizadas — ciclos múltiples")
+    @allure.title("Ventas automatizadas: ciclos múltiples")
     def test_login_exitoso(self, driver):
         total = Settings.CICLOS
         resultados = []
