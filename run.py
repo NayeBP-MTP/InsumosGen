@@ -14,6 +14,9 @@ from ui.selector_ui import SelectorUI
 from utils.progress import Progress
 from utils.run_history import RunHistory
 from utils.paths import app_data_dir
+from utils.reporte_soporte import (
+    construir_reporte, contexto_de_soporte, fallos_de_slots, secretos_de_soporte,
+)
 from utils.procesos import abrir_log, limpiar_logs, opciones_subproceso, python_ejecutable
 
 
@@ -310,7 +313,8 @@ def _ejecutar_ventas_en_paralelo(
                     partes = [res.get("nombreCliente"), f"folio {res['folio']}" if res.get("folio") else None]
                     slot["detalle"] = " · ".join(p for p in partes if p) or "Venta finalizada"
                 else:
-                    slot["detalle"] = _resumen_error((res.get("error") if res else None) or error_lote or "")
+                    slot["error_completo"] = (res.get("error") if res else None) or error_lote or ""
+                    slot["detalle"] = _resumen_error(slot["error_completo"])
                     # El propio resultado trae el idOferta aunque haya fallado
                     # (ver tests/test_login_cf.py) — así se sabe qué oferta CF
                     # quedó huérfana en botDB sin tocar la tabla global de IDs.
@@ -391,7 +395,8 @@ def _ejecutar_ronda(
                     "OF": "Oferta insertada", "AGENCIA": "Agencia creada",
                 }.get(tipo, "Venta finalizada")
             else:
-                slot["detalle"] = _resumen_error(res.get("error") if res else "")
+                slot["error_completo"] = (res.get("error") if res else "") or ""
+                slot["detalle"] = _resumen_error(slot["error_completo"])
 
             registros.append({
                 "fecha": datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -420,6 +425,16 @@ def _ejecutar_ronda(
         ]
         if tareas:
             _ejecutar_ventas_en_paralelo(tareas, slots, run_config, huerfanas, ronda, controller=controller)
+
+
+def _reporte_de_soporte(run_config: dict, slots: dict, ronda: int) -> str:
+    """Texto de soporte (botón "Copiar reporte"): fallos de esta corrida + contexto + cola del log."""
+    return construir_reporte(
+        contexto_de_soporte(run_config, ronda),
+        fallos_de_slots(slots),
+        log_path=app_data_dir() / "logs" / f"run_{PROCESO_ID}.log",
+        secretos=secretos_de_soporte(run_config),
+    )
 
 
 def main():
@@ -487,7 +502,9 @@ def main():
                 json.dumps(run_config, indent=2, ensure_ascii=False), encoding="utf-8"
             )
 
-            accion = ResultsUI(run_config, slots, ronda).run()
+            accion = ResultsUI(
+                run_config, slots, ronda, reporte=lambda: _reporte_de_soporte(run_config, slots, ronda)
+            ).run()
             if accion != "retry":
                 break
 

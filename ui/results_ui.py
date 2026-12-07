@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ui.history_ui import open_history_dialog
+from ui.portapapeles import copiar_reporte
 
 
 class ResultsUI:
@@ -11,8 +12,9 @@ class ResultsUI:
     elegida por el usuario: "retry", "new" o "close".
     """
 
-    def __init__(self, config: dict, slots: dict, ronda: int):
+    def __init__(self, config: dict, slots: dict, ronda: int, reporte=None):
         self.action = "close"
+        self.reporte = reporte  # callable -> texto de soporte (botón "Copiar reporte")
         self.slots = slots
 
         BG = "#f5f5f5"
@@ -101,6 +103,13 @@ class ResultsUI:
             state="normal" if pendientes else "disabled",
         )
         retry.pack(side="left", padx=6)
+        if reporte is not None:
+            self.copiar_btn = tk.Button(
+                inner, text="📄 Copiar reporte", font=FONT_BTN, relief="flat", bg="#e0e0e0",
+                padx=16, pady=8, cursor="hand2", command=self._copiar_reporte,
+                state="normal" if pendientes else "disabled",
+            )
+            self.copiar_btn.pack(side="left", padx=6)
         tk.Button(
             inner, text="📋 Historial", font=FONT_BTN, relief="flat", bg="#e0e0e0",
             padx=16, pady=8, cursor="hand2", command=lambda: open_history_dialog(self.root)
@@ -113,6 +122,9 @@ class ResultsUI:
             inner, text="Cerrar", font=FONT_BTN, relief="flat", bg="#e0e0e0",
             padx=16, pady=8, cursor="hand2", command=self._close
         ).pack(side="left", padx=6)
+
+    def _copiar_reporte(self):
+        copiar_reporte(self.root, self.copiar_btn, self.reporte)
 
     def _finish(self, action: str):
         self.action = action
