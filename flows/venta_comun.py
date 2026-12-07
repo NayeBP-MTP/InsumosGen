@@ -16,6 +16,7 @@ from pages.prestamo_personal_page import PrestamoPersonalPage
 from services.network_interceptor import NetworkInterceptor, OtpLegalarioError, sanear_texto
 from utils.allure_utils import take_step_screenshot
 from utils.birthdate_allocator import BirthdateAllocator
+from utils.legalario_cooldown import esperar_turno_de_envio
 from utils.progress import Progress
 from utils.utils import save_base64_to_json
 
@@ -756,6 +757,11 @@ def flujo_beneficiario_a_finalizar(
 
     with allure.step("Enviar SMS Legalario y esperar inputs OTP"):
         time.sleep(3)  # dejar que la pantalla termine de cargar antes del primer click
+        # Legalario rechaza (429) un envío de OTP hecho a menos de ~5 min del anterior, aunque sea de
+        # otra venta: se reserva el turno aquí, antes del único envío de la venta.
+        esperar_turno_de_envio(
+            aviso=lambda msg: (print(msg), Progress.emit(msg, "info"))
+        )
         # El SDK envía el SMS por send-code-new, que no devuelve el código; la redirección lo manda por
         # send-code (mismo SMS, con código). Se puede apagar en Ajustes si Legalario lo arregla.
         if Settings.LEGALARIO_OTP_REDIRECCION:

@@ -215,10 +215,17 @@ Después de una venta CN/CF, una **receta** deja al cliente listo para la Mobile
   `/sdk/invites/send-code-new`, cuya respuesta (`"message": "Código único enviado"`) **ya no trae
   `data.otp_code`**. Tampoco depende del número de celular (se probó con el de prueba por defecto).
 - **Intento descartado (03/12/2026):** pedir un segundo código aparte (POST a `/sdk/invites/send-code`
-  desde el navegador o desde Python). Legalario limita los envíos **por firmante**: el segundo envío
+  desde el navegador o desde Python). Legalario limita los envíos **por número de celular** (el mensaje dice "a este número"; un firmante nuevo no lo evita): el segundo envío
   recibe `429 "Ya se envió un código a este número. Intenta nuevamente en ~298 segundos"` (en el
   navegador se ve como `TypeError: Failed to fetch`, porque el 429 no trae cabeceras CORS) y obligaba a
   esperar ~5 min por venta. Por eso ese camino se **eliminó**: el código nunca se pide dos veces.
+- **Espera entre ventas (07/12/2026):** como el límite es por número y dura ~5 min, dos ventas seguidas
+  con el mismo celular chocaban: en una corrida CF de 3 ciclos, el 1 y el 2 fallaron con
+  `[error_de_red]` (el 429 llega sin CORS: `status 0`) y solo el 3, 5 min después, pasó; el ciclo 2 cayó a
+  278 s del envío anterior. `utils/legalario_cooldown.py` reserva el turno de envío antes de pulsar
+  "Enviar SMS" (`COOLDOWN_SEGUNDOS = 305`) en un archivo de la carpeta de datos
+  (`legalario_ultimo_envio.json`, con candado), así que también espacia corridas en paralelo y reintentos.
+  Costo: ~5 min entre ventas que envían OTP. No ve envíos hechos por versiones anteriores ni fuera de la app.
 - **Arreglo vigente:** el endpoint anterior `/sdk/invites/send-code` sigue activo y sí devuelve
   `data.otp_code` (entero, p. ej. `2947`, con `otp_status: "active"` y `otp_valid_until`). Justo antes
   de pulsar "Enviar SMS", `NetworkInterceptor.activar_redireccion_send_code()` hace que el interceptor
