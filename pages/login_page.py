@@ -246,12 +246,12 @@ class LoginPage:
             self.cerrar_sesion_local()
             return
         except Exception as exc:
-            print(f"Recuperación: cerrar_sesion_local falló ({exc}) — intentando 'Salir'")
+            print(f"Recuperación: cerrar_sesion_local falló ({exc}), intentando 'Salir'")
         try:
             self.cerrar_sesion()
             return
         except Exception as exc:
-            print(f"Recuperación: cerrar_sesion no disponible ({exc}) — limpiando cookies/storage")
+            print(f"Recuperación: cerrar_sesion no disponible ({exc}), limpiando cookies/storage")
         try:
             self.driver.delete_all_cookies()
             self.driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
@@ -322,7 +322,7 @@ class LoginPage:
             time.sleep(1)
 
         if not en_login:
-            print("cerrar_sesion: sin pantalla de login — limpiando sesión y recargando login")
+            print("cerrar_sesion: sin pantalla de login, limpiando sesión y recargando login")
             self.driver.delete_all_cookies()
             try:
                 self.driver.execute_script("window.localStorage.clear(); window.sessionStorage.clear();")
