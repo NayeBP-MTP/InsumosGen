@@ -1,0 +1,13 @@
+#!/bin/sh
+# Guardrail: nada se sube directo a main ni a dev, sin importar la rama local ni su upstream.
+# Git entrega una línea por ref: <ref local> <sha local> <ref remota> <sha remota>.
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/dev)
+      echo "BLOQUEADO: no se sube directo a '${remote_ref#refs/heads/}' (tu rama local: '${local_ref#refs/heads/}')." >&2
+      echo "Sube tu rama con su propio nombre (git push -u origin <tu-rama>) y abre un PR hacia dev." >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0
