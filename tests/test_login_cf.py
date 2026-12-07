@@ -56,6 +56,8 @@ class TestLoginProvidentCF:
                         "estado": "fallido",
                         "error": str(exc),
                         "idOferta": contexto_falla.get("idOferta"),
+                        "Customer_Id": contexto_falla.get("Customer_Id"),
+                        "nombreCliente": contexto_falla.get("nombreCliente"),
                     })
                     print(f"--- Ciclo CF {ciclo} FALLIDO: {exc} ---\n")
                     Progress.emit(

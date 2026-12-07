@@ -66,14 +66,20 @@ class SqlServerRepository:
             conn.execute("SELECT 1").fetchone()
         return True
 
-    def _escribir(self, sql: str, params=()) -> None:
-        """Ejecuta una escritura con commit, o la registra en `dry_run_log` si `dry_run`."""
+    def _escribir(self, sql: str, params=()) -> Optional[int]:
+        """
+        Ejecuta una escritura con commit y devuelve las filas afectadas, o la registra en
+        `dry_run_log` si `dry_run` (y devuelve None: no se ejecutó nada).
+        """
         if self.dry_run:
             self.dry_run_log.append((sql, tuple(params)))
-            return
+            return None
         with self._get_connection() as conn:
-            conn.cursor().execute(sql, params)
+            cursor = conn.cursor()
+            cursor.execute(sql, params)
+            afectadas = cursor.rowcount
             conn.commit()
+        return afectadas
 
     def _escribir_transaccion(self, sentencias) -> None:
         """

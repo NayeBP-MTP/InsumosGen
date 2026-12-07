@@ -42,6 +42,7 @@ sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != Path(__file__)
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from utils.paths import imagenes_dir  # noqa: E402
+from utils.photo_quality import cargar_imagen_rgb, cara_principal, detectar_caras  # noqa: E402
 
 INPUT_IMAGE = imagenes_dir() / "selfie.jpeg"
 OUTPUT_VIDEO = imagenes_dir() / "selfie.y4m"
@@ -70,9 +71,8 @@ FRACTION_STATIC = 0.58
 
 
 def load_image_rgb(path: Path) -> np.ndarray:
-    if not path.exists():
-        raise FileNotFoundError(f"No existe la imagen base: {path}")
-    return np.array(Image.open(path).convert("RGB"))
+    # Misma carga (orientación EXIF y tope de tamaño) que usa la validación de la selfie al subirla.
+    return cargar_imagen_rgb(path)
 
 
 def resize_cover(image: np.ndarray, width: int, height: int) -> np.ndarray:
@@ -89,21 +89,17 @@ def resize_cover(image: np.ndarray, width: int, height: int) -> np.ndarray:
     return arr[y:y + height, x:x + width]
 
 
-# Fallback (px sobre data/selfie.jpeg 1200x1600) si no se detecta la cara
-FALLBACK_FACE = (555.0, 620.0, 640.0)  # centro_x, centro_y, alto (frente-barbilla)
-
-
 def detect_face(image: np.ndarray):
-    """Devuelve (cx, cy, alto_cara) de la cara más grande, o el fallback."""
+    """Devuelve (cx, cy, alto_cara) de la cara más grande. Sin cara no hay video válido: falla."""
     gray = cv2.cvtColor(image, cv2.COLOR_RGB2GRAY)
-    cascade = cv2.CascadeClassifier(
-        cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-    )
-    faces = cascade.detectMultiScale(gray, 1.1, 5, minSize=(150, 150))
-    if len(faces) == 0:
-        print("Aviso: no se detectó cara, usando coordenadas de respaldo")
-        return FALLBACK_FACE
-    x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
+    face = cara_principal(detectar_caras(gray))
+    if face is None:
+        # Antes se usaban coordenadas de respaldo y el video salía mal encuadrado sin avisar.
+        raise RuntimeError(
+            "No se detectó una cara en la selfie. Sube una foto de frente, con buena luz y "
+            "la cara completa (Ajustes → Subir foto de frente revisa la calidad)."
+        )
+    x, y, w, h = face
     # El cuadro de Haar va de cejas a barbilla; se amplía a frente-barbilla
     return (x + w / 2.0, y + h / 2.0, h * 1.15)
 

@@ -124,7 +124,7 @@ class TestSqlServerRepository:
 
         monkeypatch.setattr(db.pyodbc, "connect", conectar)
         repo = SqlServerRepository("CNFS_uat", dry_run=True)
-        repo._escribir("UPDATE t SET a = ? WHERE b = ?", (1, 2))
+        assert repo._escribir("UPDATE t SET a = ? WHERE b = ?", (1, 2)) is None
         assert repo.dry_run_log == [("UPDATE t SET a = ? WHERE b = ?", (1, 2))]
 
     def test_escribir_real_ejecuta_y_hace_commit(self, monkeypatch, almacen):
@@ -132,6 +132,8 @@ class TestSqlServerRepository:
         eventos = []
 
         class Cursor:
+            rowcount = 3
+
             def execute(self, sql, params):
                 eventos.append(("execute", sql, params))
 
@@ -149,5 +151,6 @@ class TestSqlServerRepository:
                 eventos.append(("commit",))
 
         monkeypatch.setattr(db.pyodbc, "connect", lambda c: Conn())
-        SqlServerRepository("CNFS_uat")._escribir("DELETE FROM t WHERE a = ?", (7,))
+        afectadas = SqlServerRepository("CNFS_uat")._escribir("DELETE FROM t WHERE a = ?", (7,))
         assert eventos == [("execute", "DELETE FROM t WHERE a = ?", (7,)), ("commit",)]
+        assert afectadas == 3  # filas afectadas (las necesita OfferRepository)

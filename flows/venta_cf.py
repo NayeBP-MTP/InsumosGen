@@ -50,8 +50,9 @@ def ejecutar_venta_cf(driver, numero_ciclo: int, contexto_falla: dict = None) ->
     datos personales (sin OTP Provident) → beneficiario → contrato/firma →
     finalizar venta. Ver ESPECIFICACIONES.md.
 
-    `contexto_falla` (opcional): dict mutable donde se anota el `idOferta` recién
-    insertado en cuanto se conoce, antes de tocar el navegador. Así, si el resto
+    `contexto_falla` (opcional): dict mutable donde se anota la oferta recién
+    insertada (idOferta, Customer_Id, nombreCliente) en cuanto el insert tiene éxito, incluso
+    antes de verificarla y de tocar el navegador. Así, si el resto
     del flujo falla, quien llama puede saber qué oferta quedó huérfana en botDB
     sin depender de comparar snapshots de la tabla de IDs (que no es seguro
     cuando hay varias ventas CF corriendo en paralelo).
@@ -64,9 +65,7 @@ def ejecutar_venta_cf(driver, numero_ciclo: int, contexto_falla: dict = None) ->
 
     repo = OfferRepository()
     inicio = hora_inicio_servidor()
-    oferta = insertar_oferta_cf(repo, numero_ciclo)
-    if contexto_falla is not None:
-        contexto_falla["idOferta"] = oferta.idOferta
+    oferta = insertar_oferta_cf(repo, numero_ciclo, contexto_falla=contexto_falla)
 
     # =========================
     # LOGIN Y FLUJO INICIAL (específico de Cliente Frecuente)

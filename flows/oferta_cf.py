@@ -2,12 +2,15 @@
 import random
 import allure
 from config.settings import Settings
-from services.offer_repository import OfferRepository, OfferData
+from services.offer_repository import OfferRepository, OfferData, OfferIdTakenError
 from utils.offer_id_allocator import OfferIdAllocator
 from utils.birthdate_allocator import BirthdateAllocator
 from utils.catalog_db import CatalogDB
 from utils.mexican_names import MexicanNames
 
+
+# Intentos de insertar una oferta cuando su idOferta ya lo ocupa otra persona en botDB.
+MAX_INTENTOS_ID = 5
 
 # Finabien solo aparece en "Método de entrega" si el monto elegido es menor a esto.
 MONTO_MAXIMO_FINABIEN = 10000
@@ -50,6 +53,7 @@ def construir_oferta_cf(
     agencia_label: str = None,
     tipo_oferta_elegido: str = None,
     nivel_precio: str = None,
+    repo: OfferRepository = None,
 ) -> OfferData:
     """
     Construye una oferta de prueba lista para insertar en botDB.dbo.Ofertas,
@@ -79,7 +83,13 @@ def construir_oferta_cf(
     agencia_cliente = int(agencia_data["agencia"])
     branch = int(str(agencia_data["agencia"])[:4])
 
-    ids = OfferIdAllocator.get_unique_ids(branch=branch)
+    # El quinto dígito de idOferta es el número de colaborador (Ajustes); `repo` permite
+    # arrancar por encima del mayor idOferta que ya exista en botDB (tabla compartida).
+    ids = OfferIdAllocator.get_unique_ids(
+        branch=branch,
+        colaborador=Settings.NUMERO_COLABORADOR,
+        consulta_max=repo.max_id_oferta_en_rango if repo is not None else None,
+    )
 
     fecha_nacimiento_ddmmyyyy = BirthdateAllocator.get_unique_birthdate()
     dia, mes, anio = fecha_nacimiento_ddmmyyyy.split("/")
@@ -97,7 +107,7 @@ def construir_oferta_cf(
     # Agreement_Num: solo para REFIN. Fórmula confirmada contra insumos reales
     # (InsumosGen/CONTEXT.md + InsumosGen/output/Ofertas240826.sql):
     # '510' + AA (2 primeros dígitos de idOferta) + los últimos 4 dígitos de
-    # idOferta (persona + consecutivo). Ej. idOferta=26084052 → 510264052.
+    # idOferta (colaborador + consecutivo). Ej. idOferta=26084052 → 510264052.
     # Para AGREGAR se mantiene NULL (no aparece en descOferta).
     id_oferta_str = str(ids["idOferta"])
     agreement_num = int(f"510{id_oferta_str[:2]}{id_oferta_str[-4:]}") if es_refin else None
@@ -146,21 +156,47 @@ def insertar_oferta_cf(
     agencia_label: str = None,
     tipo_oferta_elegido: str = None,
     nivel_precio: str = None,
+    contexto_falla: dict = None,
 ) -> OfferData:
-    """Construye, inserta y verifica en botDB una oferta CF. Devuelve la oferta insertada."""
+    """
+    Construye, inserta y verifica en botDB una oferta CF. Devuelve la oferta insertada.
+
+    `contexto_falla` (opcional): se rellena con idOferta/Customer_Id/nombreCliente EN CUANTO
+    el insert tiene éxito, antes de la verificación. Así, si la verificación (o cualquier
+    paso posterior) falla, quien llama sabe qué fila nuestra quedó en botDB y puede limpiarla.
+    """
     with allure.step("Generar identificadores e insertar oferta de prueba en botDB"):
-        oferta = construir_oferta_cf(numero_ciclo, agencia_label, tipo_oferta_elegido, nivel_precio)
-        # El listado del front (getpesosmsgs) solo muestra las ofertas de la semana MÁS
-        # RECIENTE de la tabla: con una semana anterior la oferta existe en BD pero no
-        # aparece. Se usa la mayor entre la calculada y la máxima presente en la tabla.
-        semana_calculada = int(oferta.semana)
-        semana_tabla = repo.get_max_semana()
-        oferta.semana = max(semana_calculada, semana_tabla)
-        print(
-            f"Semana de la oferta: {oferta.semana} "
-            f"(calculada={semana_calculada}, máxima en tabla={semana_tabla})"
-        )
-        repo.insert_offer(oferta)
+        # insert_offer rechaza un idOferta que otra persona ya ocupó (la tabla no tiene
+        # restricción de unicidad): se genera una oferta nueva con el siguiente consecutivo.
+        for intento in range(1, MAX_INTENTOS_ID + 1):
+            oferta = construir_oferta_cf(
+                numero_ciclo, agencia_label, tipo_oferta_elegido, nivel_precio, repo=repo
+            )
+            # El listado del front (getpesosmsgs) solo muestra las ofertas de la semana MÁS
+            # RECIENTE de la tabla: con una semana anterior la oferta existe en BD pero no
+            # aparece. Se usa la mayor entre la calculada y la máxima presente en la tabla.
+            semana_calculada = int(oferta.semana)
+            semana_tabla = repo.get_max_semana()
+            oferta.semana = max(semana_calculada, semana_tabla)
+            print(
+                f"Semana de la oferta: {oferta.semana} "
+                f"(calculada={semana_calculada}, máxima en tabla={semana_tabla})"
+            )
+            try:
+                repo.insert_offer(oferta)
+                if contexto_falla is not None:
+                    # Customer_Id y nombreCliente identifican NUESTRA fila al limpiarla
+                    # (idOferta solo no basta: la tabla es compartida y acepta duplicados).
+                    contexto_falla.update(
+                        idOferta=oferta.idOferta,
+                        Customer_Id=oferta.Customer_Id,
+                        nombreCliente=oferta.nombreCliente,
+                    )
+                break
+            except OfferIdTakenError as exc:
+                print(f"{exc} (intento {intento}/{MAX_INTENTOS_ID}), probando el siguiente consecutivo")
+                if intento == MAX_INTENTOS_ID:
+                    raise
         with allure.step("Verificar que la oferta quedó insertada en botDB (SELECT)"):
             fila = repo.verify_offer_inserted(oferta)
             print(
