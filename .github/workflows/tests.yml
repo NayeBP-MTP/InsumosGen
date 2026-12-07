@@ -14,6 +14,8 @@ permissions:
 jobs:
   unit-tests:
     runs-on: windows-latest
+    # Un test de UI colgado dejaba el job corriendo horas (el límite por defecto es 6 h): mejor que falle pronto.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
