@@ -18,7 +18,7 @@ RUN_RESULTS_PATH = Path(Settings.RUN_RESULTS_PATH) if Settings.RUN_RESULTS_PATH 
 @allure.story("Inserción de oferta CF")
 class TestInsertarOferta:
 
-    @allure.title("Inserción de ofertas en botDB — sin venta")
+    @allure.title("Inserción de ofertas en botDB (sin venta)")
     def test_insertar_ofertas(self):
         # Cada entrada trae su propia agencia/tipo/nivel (ver panel "Oferta" de la UI),
         # lo que permite combinar en una misma corrida ofertas distintas entre sí.
@@ -35,7 +35,7 @@ class TestInsertarOferta:
         for ciclo, cfg in enumerate(ofertas_config, start=1):
             agencia_label = cfg["agencia_label"]
             with allure.step(
-                f"Oferta {ciclo} de {total} — {agencia_label} / "
+                f"Oferta {ciclo} de {total}: {agencia_label} / "
                 f"{cfg['tipo_oferta']} / nivel {cfg['nivel_precio'] or 'ninguno'}"
             ):
                 try:
@@ -59,7 +59,7 @@ class TestInsertarOferta:
                     })
                     Progress.emit(
                         f"Oferta {ciclo}/{total} ({agencia_label}) insertada y verificada "
-                        f"en botDB — idOferta {oferta.idOferta}, {oferta.nombreCliente}, "
+                        f"en botDB: idOferta {oferta.idOferta}, {oferta.nombreCliente}, "
                         f"monto {oferta.montoOferta}, semana {oferta.semana}",
                         "ok",
                     )

@@ -86,7 +86,7 @@ class LegalarioPage:
                 if b.is_displayed() and b.is_enabled()
             ]
             if not botones:
-                print("Botón 'Comenzar a grabar' no visible/habilitado — el SDK avanzó solo")
+                print("Botón 'Comenzar a grabar' no visible/habilitado, el SDK avanzó solo")
                 return
             button = botones[0]
             take_step_screenshot(self.driver, "legalario_comenzar_grabar")

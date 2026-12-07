@@ -200,12 +200,12 @@ def insertar_oferta_cf(
         with allure.step("Verificar que la oferta quedó insertada en botDB (SELECT)"):
             fila = repo.verify_offer_inserted(oferta)
             print(
-                "Oferta verificada en BD — "
+                "Oferta verificada en BD: "
                 f"idOferta={fila['idOferta']}, estatus={fila['idEstatusOferta']}, "
                 f"agencia={fila['agenciaCliente']}, vendida={fila['VendidaProvidigital']}"
             )
         print(
-            f"Oferta insertada — idOferta={oferta.idOferta}, "
+            f"Oferta insertada: idOferta={oferta.idOferta}, "
             f"nombreCliente={oferta.nombreCliente}"
         )
     return oferta

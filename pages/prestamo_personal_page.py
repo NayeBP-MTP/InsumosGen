@@ -901,7 +901,7 @@ class PrestamoPersonalPage:
         ):
             label, con_seguro_actual = self._leer_estado_seguro()
             print(
-                f"Seguro Integral — estado actual: "
+                f"Seguro Integral, estado actual: "
                 f"{'con seguro (Acepto)' if con_seguro_actual else 'sin seguro (Renuncio)'}, "
                 f"pedido: {'con seguro' if con_seguro else 'sin seguro'}"
             )
@@ -992,7 +992,7 @@ class PrestamoPersonalPage:
                 label, toggle, con_seguro_actual = self._leer_estado_consentimiento_seguro(timeout=8)
             except Exception:
                 print(
-                    "Pantalla de consentimiento del Seguro Integral no apareció — se omite "
+                    "Pantalla de consentimiento del Seguro Integral no apareció, se omite "
                     f"(URL actual: {self.driver.current_url})"
                 )
                 return
@@ -1005,7 +1005,7 @@ class PrestamoPersonalPage:
                     "PrestamoPersonalPage._localizar_toggle_seguro()."
                 )
             print(
-                f"Consentimiento Seguro Integral — estado actual: "
+                f"Consentimiento Seguro Integral, estado actual: "
                 f"{'con seguro (SI)' if con_seguro_actual else 'sin seguro (NO)'}, "
                 f"pedido: {'con seguro' if con_seguro else 'sin seguro'}"
             )
@@ -1163,7 +1163,7 @@ class PrestamoPersonalPage:
                     target = opts[use_index] if use_index < len(opts) else opts[0]
                 else:
                     target = opts[0]
-                print(f"Oficina postal — {etiqueta}: {target.text.strip()}")
+                print(f"Oficina postal ({etiqueta}): {target.text.strip()}")
                 val = target.get_attribute("value")
                 # Cambiar value vía JS nativo para que Angular lo detecte
                 self.driver.execute_script(
@@ -1253,7 +1253,7 @@ class PrestamoPersonalPage:
             self.driver.execute_script("arguments[0].click();", button)
             time.sleep(2)
             take_step_screenshot(self.driver, "prestamo_personal_despues_btn_si")
-            print(f"DIAG después de click Sí — URL: {self.driver.current_url}")
+            print(f"DIAG después de click Sí, URL: {self.driver.current_url}")
 
     def llenar_datos_beneficiario(self) -> bool:
         """
@@ -1284,7 +1284,7 @@ class PrestamoPersonalPage:
                     take_step_screenshot(self.driver, "prestamo_personal_beneficiario_omitido")
                     return False
                 take_step_screenshot(self.driver, "prestamo_personal_beneficiario_timeout")
-                print(f"DIAG beneficiario timeout — URL: {self.driver.current_url}")
+                print(f"DIAG beneficiario timeout, URL: {self.driver.current_url}")
                 raise
 
             beneficiario.clear()

@@ -18,7 +18,7 @@ RUN_RESULTS_PATH = Path(Settings.RUN_RESULTS_PATH) if Settings.RUN_RESULTS_PATH 
 @allure.story("Venta Cliente Frecuente")
 class TestLoginProvidentCF:
 
-    @allure.title("Ventas automatizadas Cliente Frecuente — ciclos múltiples")
+    @allure.title("Ventas automatizadas Cliente Frecuente: ciclos múltiples")
     def test_login_exitoso_cf(self, driver):
         total = Settings.CICLOS
         resultados = []

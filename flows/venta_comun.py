@@ -73,7 +73,7 @@ def esperar_request_foto(interceptor, legalario_page, endpoint: str) -> list:
             return requests_foto
         if not reintento_hecho and time.time() - inicio >= FOTO_REINTENTO_CLICK_TRAS:
             reintento_hecho = True
-            print(f"Sin request '{endpoint}' tras {FOTO_REINTENTO_CLICK_TRAS}s — reintentando 'Tomar Foto'")
+            print(f"Sin request '{endpoint}' tras {FOTO_REINTENTO_CLICK_TRAS}s, reintentando 'Tomar Foto'")
             Progress.emit("Sin respuesta del SDK, reintentando 'Tomar Foto'", "info")
             try:
                 legalario_page.click_tomar_foto()
@@ -229,7 +229,7 @@ def flujo_identidad_a_otp(
                 if _m:
                     _legalario_base_url = _m.group(1)
                 break
-        print(f"Auth token guardado: {'Sí' if _auth_token else 'No'} — base URL: {_legalario_base_url}")
+        print(f"Auth token guardado: {'Sí' if _auth_token else 'No'}, base URL: {_legalario_base_url}")
 
     with allure.step("Limpiar requests antes de facematch"):
         interceptor.clear_captured_requests()
@@ -330,7 +330,7 @@ def flujo_identidad_a_otp(
 
         facematch_result = {"ok": bool(legalario_requests_auto) or sdk_exitoso, "status": 200 if (legalario_requests_auto or sdk_exitoso) else 0}
         if not legalario_requests_auto and not sdk_exitoso:
-            print(f"SDK no completó facematch en {FACEMATCH_ESPERA_SDK}s — enviando request forzado como fallback")
+            print(f"SDK no completó facematch en {FACEMATCH_ESPERA_SDK}s, enviando request forzado como fallback")
             # Legalario/Rekognition rechaza a veces (400 CompareFaces) el mismo payload
             # que otras veces acepta (200): se reintenta antes de dar el paso por fallido.
             for _intento in range(1, FACEMATCH_REINTENTOS + 1):
@@ -468,13 +468,13 @@ def flujo_identidad_a_otp(
             legalario_page.click_continuar_legalario_ok()
             print(">>> DIAG: click legalarioModalButtonOk OK")
         except Exception as _bok_e:
-            print(f"legalarioModalButtonOk no disponible ({_bok_e}) — intentando JS click")
+            print(f"legalarioModalButtonOk no disponible ({_bok_e}), intentando JS click")
             try:
                 _bok = driver.find_element(By.ID, "legalarioModalButtonOk")
                 driver.execute_script("arguments[0].click();", _bok)
                 print(">>> DIAG: JS click legalarioModalButtonOk OK")
             except Exception:
-                print("legalarioModalButtonOk no encontrado — continuando de todas formas")
+                print("legalarioModalButtonOk no encontrado, continuando de todas formas")
         time.sleep(2)
 
     with allure.step("Click continuar"):
@@ -546,7 +546,7 @@ def flujo_identidad_a_otp(
                 By.XPATH, "//button[contains(.,'Confirmar dirección')]"
             ):
                 _direccion_lista = True
-                print(f"Página Confirmar dirección cargada — URL: {driver.current_url}")
+                print(f"Página Confirmar dirección cargada, URL: {driver.current_url}")
                 break
             if "locationpage" in driver.current_url:
                 try:
@@ -630,7 +630,7 @@ def flujo_metodo_entrega(
         _singleoffer_deadline = time.time() + 8
         while time.time() < _singleoffer_deadline:
             if "singleoffer" in driver.current_url:
-                print("Pantalla singleoffer detectada — intentando salir")
+                print("Pantalla singleoffer detectada, intentando salir")
                 try:
                     driver.execute_script("window.scrollTo(0, document.body.scrollHeight);")
                     time.sleep(1)
@@ -643,7 +643,7 @@ def flujo_metodo_entrega(
                     WebDriverWait(driver, 15).until(
                         lambda d: "singleoffer" not in d.current_url
                     )
-                    print(f"Singleoffer superada (No aceptar) — nueva URL: {driver.current_url}")
+                    print(f"Singleoffer superada (No aceptar), nueva URL: {driver.current_url}")
                 except Exception as _e:
                     print(f"Error en singleoffer con 'No aceptar': {_e}")
                     try:
@@ -652,7 +652,7 @@ def flujo_metodo_entrega(
                         WebDriverWait(driver, 15).until(
                             lambda d: "singleoffer" not in d.current_url
                         )
-                        print(f"Singleoffer superada (Continuar) — nueva URL: {driver.current_url}")
+                        print(f"Singleoffer superada (Continuar), nueva URL: {driver.current_url}")
                     except Exception as _e2:
                         print(f"Error en singleoffer con 'Continuar': {_e2}")
                 break
@@ -660,7 +660,7 @@ def flujo_metodo_entrega(
 
     with allure.step(f"Seleccionar método de entrega: {Settings.METODO_ENTREGA}"):
         take_step_screenshot(driver, "antes_metodo_entrega")
-        print(f"DIAG antes método entrega — URL: {driver.current_url}")
+        print(f"DIAG antes método entrega, URL: {driver.current_url}")
         prestamo_personal_page.click_metodo_entrega(Settings.METODO_ENTREGA)
 
     with allure.step("Confirmar opción Sí"):
@@ -792,7 +792,7 @@ def flujo_beneficiario_a_finalizar(
             _vistos = len(_send_code_capturados()) - _envios_antes
             print(
                 f"Enviar SMS: click #{_intento} sin inputs OTP tras "
-                f"{int(time.time() - _inicio_click)}s (send-code vistos por el interceptor: {_vistos}) — reintentando"
+                f"{int(time.time() - _inicio_click)}s (send-code vistos por el interceptor: {_vistos}), reintentando"
             )
         if not _otp_visible:
             _envios = [
@@ -877,7 +877,7 @@ def flujo_beneficiario_a_finalizar(
             if _exito and _botones:
                 driver.execute_script("arguments[0].click();", _botones[0])
                 _clicks_modal += 1
-                print(f"Modal 'Contrato exitoso' — click Continuar #{_clicks_modal}")
+                print(f"Modal 'Contrato exitoso': click Continuar #{_clicks_modal}")
                 time.sleep(4)
             else:
                 time.sleep(1)
@@ -913,7 +913,7 @@ def flujo_beneficiario_a_finalizar(
                 break
             time.sleep(1)
         if not _aceptar_clickeado:
-            print("Modal 'Aceptar' no apareció (esperado en CF) — se valida la finalización por red")
+            print("Modal 'Aceptar' no apareció (esperado en CF), se valida la finalización por red")
 
     # Tras "Aceptar" (pantalla "¡Muchas felicidades!") aparece una última pantalla
     # con el botón verde "Finalizar"; sin pulsarlo, "Salir" se queda colgado.
@@ -934,7 +934,7 @@ def flujo_beneficiario_a_finalizar(
                 break
             time.sleep(1)
         if not _finalizar_ok:
-            print("Botón 'Finalizar' final no apareció en 25s — se continúa a cerrar sesión")
+            print("Botón 'Finalizar' final no apareció en 25s, se continúa a cerrar sesión")
 
     with allure.step("Validar finalización de venta"):
         folio = _folio_temprano or obtener_folio_finalizacion(interceptor)

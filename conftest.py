@@ -208,7 +208,7 @@ def driver(request, screenshots_dir):
         quitter.start()
         quitter.join(timeout=15)
         if quitter.is_alive():
-            print("driver.quit() no respondió en 15s — forzando cierre de Chrome")
+            print("driver.quit() no respondió en 15s, forzando cierre de Chrome")
         _kill_all_tracked()
 
 
