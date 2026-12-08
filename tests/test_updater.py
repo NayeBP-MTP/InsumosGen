@@ -396,8 +396,9 @@ def _consultas_al_arrancar(ui, monkeypatch, instalada):
     monkeypatch.setattr(selector_ui, "app_instalada", lambda: instalada)
     monkeypatch.setattr(updater, "comprobar_al_arrancar", lambda *a, **k: consultas.append(1))
     ui._iniciar_comprobacion_arranque()
-    for _ in range(40):  # el hilo de la consulta es un daemon: se le da un momento
-        ui.root.update()
+    # El hilo de la consulta es un daemon y no necesita el bucle de Tk: se espera sin `update()`, que podría
+    # disparar temporizadores de la ventana (y abrir diálogos modales que nadie cierra).
+    for _ in range(40):
         if consultas:
             break
         time.sleep(0.05)
