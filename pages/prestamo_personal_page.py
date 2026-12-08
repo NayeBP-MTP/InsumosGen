@@ -179,6 +179,13 @@ class PrestamoPersonalPage:
         "//button[normalize-space()='Si' or normalize-space()='Sí']"
     )
 
+    # Con Cheque, tras el "Sí" aparece un segundo modal ("Se solicitará la elaboración del cheque con los
+    # siguientes datos...", con Cancelar / Solicitar Cheque) que hay que confirmar. Visto en UAT el 07/12/2026.
+    BTN_SOLICITAR_CHEQUE = (
+        By.XPATH,
+        "//button[contains(@class,'btn-continue-validate') and normalize-space()='Solicitar Cheque']"
+    )
+
     INPUT_BENEFICIARIO = (
         By.XPATH,
         "//input[@formcontrolname='beneficiary']"
@@ -1254,6 +1261,25 @@ class PrestamoPersonalPage:
             time.sleep(2)
             take_step_screenshot(self.driver, "prestamo_personal_despues_btn_si")
             print(f"DIAG después de click Sí, URL: {self.driver.current_url}")
+
+    def confirmar_solicitud_cheque(self, espera: int = 15) -> bool:
+        """
+        Confirma el modal "Solicitar Cheque" que aparece tras elegir Cheque y pulsar "Sí". Devuelve True si
+        lo confirmó. Si no aparece en `espera` s devuelve False sin fallar: otra agencia o versión del portal
+        podría no mostrarlo, y entonces el paso siguiente dirá qué falta.
+        """
+        with allure.step("Confirmar solicitud de cheque"):
+            try:
+                boton = WebDriverWait(self.driver, espera).until(
+                    EC.element_to_be_clickable(self.BTN_SOLICITAR_CHEQUE)
+                )
+            except Exception:
+                print(f"No apareció el modal 'Solicitar Cheque' en {espera}s; se continúa sin confirmarlo.")
+                return False
+            take_step_screenshot(self.driver, "prestamo_personal_solicitar_cheque")
+            self.driver.execute_script("arguments[0].click();", boton)
+            time.sleep(2)
+            return True
 
     def llenar_datos_beneficiario(self) -> bool:
         """

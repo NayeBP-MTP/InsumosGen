@@ -666,6 +666,11 @@ def flujo_metodo_entrega(
     with allure.step("Confirmar opción Sí"):
         prestamo_personal_page.click_si()
 
+    if "CHEQUE" in Settings.METODO_ENTREGA.upper():
+        # El cheque pide una segunda confirmación ("Solicitar Cheque"); sin ella la venta se queda en
+        # "Método de entrega" y el botón de identidad nunca aparece.
+        prestamo_personal_page.confirmar_solicitud_cheque()
+
     if "FINABIEN" in Settings.METODO_ENTREGA.upper():
         with allure.step("Seleccionar oficina postal Finabien"):
             _estado_postal, _ciudad_postal = Settings.ubicacion_oficina_postal(
