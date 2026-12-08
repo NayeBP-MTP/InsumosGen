@@ -122,6 +122,35 @@ class LoginPage:
         button = self.wait_until_clickable(self.BTN_LOGIN)
         take_step_screenshot(self.driver, "04_antes_de_login")
         button.click()
+        self.verificar_login_aceptado()
+
+    # Modal del portal cuando rechaza las credenciales ("Error en la contraseña").
+    MODAL_ERROR_LOGIN = (By.XPATH, "//ngb-modal-window//*[contains(@class,'modal-body')]")
+
+    def verificar_login_aceptado(self, espera: int = 10) -> None:
+        """
+        Espera a que el portal acepte el login (aparece 'Ventas') o lo rechace (modal de error).
+        Si lo rechaza, falla con un mensaje claro en lugar de dejar que el siguiente paso reviente
+        con un 'Elemento no clickable' engañoso.
+        """
+        def _resultado(d):
+            if d.find_elements(*self.BTN_VENTAS):
+                return "ok"
+            for modal in d.find_elements(*self.MODAL_ERROR_LOGIN):
+                if modal.is_displayed() and modal.text.strip():
+                    return modal.text.strip()
+            return None
+
+        try:
+            resultado = WebDriverWait(self.driver, espera).until(_resultado)
+        except TimeoutException:
+            return  # sin señal clara: que el paso siguiente reporte lo que falte
+        if resultado != "ok":
+            take_step_screenshot(self.driver, "04_login_rechazado")
+            raise AssertionError(
+                f"El portal rechazó el login: «{' '.join(resultado.split())}». Revisa la estrella y la "
+                "contraseña de la agencia (Ajustes) o si la cuenta está bloqueada en UAT."
+            )
 
     def _click_robusto(self, locator, screenshot: str) -> None:
         """
