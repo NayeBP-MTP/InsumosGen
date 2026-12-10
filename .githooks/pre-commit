@@ -1,0 +1,11 @@
+#!/bin/sh
+# Guardrail: main y dev solo reciben cambios por Pull Request (ver CLAUDE.md, "Convenciones de git").
+rama=$(git symbolic-ref --short -q HEAD)
+case "$rama" in
+  main|dev)
+    echo "BLOQUEADO: no se hacen commits directos en '$rama'." >&2
+    echo "Crea una rama (git switch -c feat/lo-que-sea o fix/lo-que-sea) y abre un PR hacia dev." >&2
+    exit 1
+    ;;
+esac
+exit 0

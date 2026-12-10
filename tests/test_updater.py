@@ -321,35 +321,53 @@ def test_tras_actualizar_se_avisa_del_resultado(ui, monkeypatch, ok, funcion):
 
 # --- "Buscar actualizaciones" solo en la app instalada -------------------------------------------------------
 
+def _todos(widget):
+    for hijo in widget.winfo_children():
+        yield hijo
+        yield from _todos(hijo)
+
+
 def _boton_buscar_de_ajustes(ui):
-    """Abre Ajustes (que bloquea con wait_window), localiza el botón y cierra el diálogo."""
+    """
+    Abre Ajustes (que bloquea con wait_window), localiza el botón y cierra el diálogo.
+
+    Un callback que falla o que corre antes de que el diálogo esté armado lo dejaría abierto y wait_window
+    esperaría para siempre (en CI, más lento, colgó el job entero). Por eso: se espera a que el diálogo
+    esté completo (aparece su botón "Guardar"), el diálogo se cierra siempre y un cierre de seguridad
+    lo destruye aunque algo falle.
+    """
     visto = {}
 
-    def _inspeccionar():
-        dialogo = next(w for w in ui.root.winfo_children() if isinstance(w, tk.Toplevel))
+    def _cerrar():
+        for w in ui.root.winfo_children():
+            if isinstance(w, tk.Toplevel):
+                w.destroy()
 
-        def _buscar(widget):
-            for hijo in widget.winfo_children():
-                if isinstance(hijo, tk.Button) and hijo.cget("text") == "Buscar actualizaciones":
-                    return hijo
-                encontrado = _buscar(hijo)
-                if encontrado:
-                    return encontrado
+    def _inspeccionar(intento=0):
+        try:
+            dialogo = next((w for w in ui.root.winfo_children() if isinstance(w, tk.Toplevel)), None)
+            botones = {w.cget("text"): w for w in _todos(dialogo) if isinstance(w, tk.Button)} if dialogo else {}
+            if "Guardar" not in botones or "Buscar actualizaciones" not in botones:
+                if intento < 100:  # hasta ~10 s a que termine de armarse
+                    ui.root.after(100, _inspeccionar, intento + 1)
+                    return
+                visto["error"] = "el diálogo de Ajustes no terminó de armarse"
+                return
+            boton = botones["Buscar actualizaciones"]
+            visto["estado"] = str(boton.cget("state"))
+            visto["textos"] = [w.cget("text") for w in _todos(dialogo) if isinstance(w, tk.Label)]
+            boton.invoke()
+        except Exception as exc:  # se reporta desde el test; el cierre va en el finally
+            visto["error"] = repr(exc)
+        finally:
+            if "error" in visto or "estado" in visto:
+                _cerrar()
 
-        boton = _buscar(dialogo)
-        visto["estado"] = str(boton.cget("state"))
-        visto["comando"] = boton.invoke
-        visto["textos"] = [w.cget("text") for w in _todos(dialogo) if isinstance(w, tk.Label)]
-        visto["invocar"] = boton.invoke()
-        dialogo.destroy()
-
-    def _todos(widget):
-        for hijo in widget.winfo_children():
-            yield hijo
-            yield from _todos(hijo)
-
-    ui.root.after(300, _inspeccionar)
+    ui.root.after(100, _inspeccionar)
+    seguridad = ui.root.after(20000, _cerrar)  # red de seguridad: nunca más un wait_window eterno
     ui._open_settings_dialog()
+    ui.root.after_cancel(seguridad)
+    assert "error" not in visto, visto.get("error")
     return visto
 
 
@@ -378,8 +396,9 @@ def _consultas_al_arrancar(ui, monkeypatch, instalada):
     monkeypatch.setattr(selector_ui, "app_instalada", lambda: instalada)
     monkeypatch.setattr(updater, "comprobar_al_arrancar", lambda *a, **k: consultas.append(1))
     ui._iniciar_comprobacion_arranque()
-    for _ in range(40):  # el hilo de la consulta es un daemon: se le da un momento
-        ui.root.update()
+    # El hilo de la consulta es un daemon y no necesita el bucle de Tk: se espera sin `update()`, que podría
+    # disparar temporizadores de la ventana (y abrir diálogos modales que nadie cierra).
+    for _ in range(40):
         if consultas:
             break
         time.sleep(0.05)

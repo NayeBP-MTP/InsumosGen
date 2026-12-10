@@ -29,6 +29,12 @@ def ui(tmp_path, monkeypatch):
     monkeypatch.setattr(selector_ui.updater, "cerrar_actualizacion", lambda: None)
     selector = selector_ui.SelectorUI(config_path=tmp_path / "run_config.json")
     selector.almacen = almacen
+    # La ventana programa sus pasos de arranque con `after` (a los 300 ms abre las ventanas modales de lo
+    # que falta, que aquí es todo). Una prueba que deje correr Tk (update, wait_window) los dispararía y
+    # esas ventanas esperarían a que alguien las cierre a mano: en local pasaba porque se cerraban a mano
+    # y en CI colgaba el job. Las pruebas llaman a los métodos directamente, así que se cancelan.
+    for ident in selector.root.tk.splitlist(selector.root.tk.call("after", "info")):
+        selector.root.after_cancel(ident)
     yield selector
     try:
         selector.root.destroy()
