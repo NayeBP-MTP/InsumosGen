@@ -219,12 +219,12 @@ def _insertar_oferta_cf(
         with allure.step("Verificar que la oferta quedó insertada en botDB (SELECT)"):
             fila = repo.verify_offer_inserted(oferta)
             print(
-                "Oferta verificada en BD — "
+                "Oferta verificada en BD: "
                 f"idOferta={fila['idOferta']}, estatus={fila['idEstatusOferta']}, "
                 f"agencia={fila['agenciaCliente']}, vendida={fila['VendidaProvidigital']}"
             )
         print(
-            f"Oferta insertada — idOferta={oferta.idOferta}, "
+            f"Oferta insertada: idOferta={oferta.idOferta}, "
             f"nombreCliente={oferta.nombreCliente}"
         )
     return oferta
@@ -344,7 +344,7 @@ def _ejecutar_venta_cf(driver, numero_ciclo: int, contexto_falla: dict = None) -
 @allure.story("Venta Cliente Frecuente")
 class TestLoginProvidentCF:
 
-    @allure.title("Ventas automatizadas Cliente Frecuente — ciclos múltiples")
+    @allure.title("Ventas automatizadas Cliente Frecuente: ciclos múltiples")
     def test_login_exitoso_cf(self, driver):
         total = Settings.CICLOS
         resultados = []

@@ -25,7 +25,7 @@ from ui.history_ui import open_history_dialog
 from utils import updater
 from utils.catalog_db import CatalogDB
 from utils.vpn_check import verificar_vpn
-from utils.paths import app_data_dir
+from utils.paths import app_data_dir, app_instalada
 from utils import photo_quality
 from utils.prereqs import faltantes as prerrequisitos_faltantes
 from utils.procesos import python_ejecutable
@@ -82,7 +82,7 @@ class SelectorUI:
         self.config_path = config_path or RUN_CONFIG_PATH
 
         self.root = tk.Tk()
-        self.root.title(f"InsumosGen v{__version__} — Configuración de Ejecución")
+        self.root.title(f"InsumosGen v{__version__}: Configuración de ejecución")
         self.root.resizable(False, False)
         self._icon_img = self._make_snowflake_icon()
         self.root.iconphoto(True, self._icon_img)
@@ -192,6 +192,10 @@ class SelectorUI:
         """Consulta GitHub en un hilo (una vez por arranque de la app); el aviso sale sin pisar otras ventanas."""
         self._resultado_arranque = None
         self._comprobacion_lista = False
+        if not app_instalada():
+            # Clon de desarrollo: la versión sale del repo y no hay nada que actualizar; ni se consulta GitHub.
+            self._comprobacion_lista = True
+            return
 
         def _trabajo():
             self._resultado_arranque = updater.comprobar_al_arrancar()
@@ -1552,6 +1556,11 @@ class SelectorUI:
         boton_buscar.pack(side="right")
         resultado_frame = tk.Frame(form, bg=BG)
         resultado_frame.pack(fill="x", pady=(4, 0))
+        # Desde el código fuente (clon de desarrollo) no hay nada que actualizar: la versión sale del repo.
+        if not app_instalada():
+            boton_buscar.config(state="disabled", cursor="arrow")
+            tk.Label(resultado_frame, text="Solo disponible en la app instalada.", font=("Segoe UI", 8),
+                     bg=BG, fg="#757575", anchor="w").pack(fill="x")
 
         def _mostrar_resultado(texto, color="#424242", resultado=None, enlace=None):
             for hijo in resultado_frame.winfo_children():
@@ -1568,6 +1577,8 @@ class SelectorUI:
                           cursor="hand2", command=lambda: webbrowser.open(enlace)).pack(anchor="w", pady=(4, 0))
 
         def _buscar():
+            if not app_instalada():  # el botón ya está deshabilitado; por si se invoca de otra forma
+                return
             boton_buscar.config(state="disabled")
             _mostrar_resultado("Buscando…")
             salida = {}
@@ -1854,6 +1865,9 @@ class SelectorUI:
             config = {
                 "ventas":         ventas,
                 "ofertas":        ofertas_cfg,
+                # El quinto dígito de idOferta es el número de colaborador: sin él la oferta
+                # no se puede generar (utils/offer_id_allocator.py lo exige).
+                "numero_colaborador": self.colaborador_var.get(),
                 "tomar_capturas": False,
             }
         elif insumo == "AGENCIA":

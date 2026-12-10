@@ -1,8 +1,10 @@
+import time
 import hashlib
 import io
 import json
 import zipfile
 from urllib.error import HTTPError
+import tkinter as tk
 
 import pytest
 
@@ -315,3 +317,98 @@ def test_tras_actualizar_se_avisa_del_resultado(ui, monkeypatch, ok, funcion):
     ui._tras_actualizar()
 
     assert avisos and "texto" in avisos[0]
+
+
+# --- "Buscar actualizaciones" solo en la app instalada -------------------------------------------------------
+
+def _todos(widget):
+    for hijo in widget.winfo_children():
+        yield hijo
+        yield from _todos(hijo)
+
+
+def _boton_buscar_de_ajustes(ui):
+    """
+    Abre Ajustes (que bloquea con wait_window), localiza el botón y cierra el diálogo.
+
+    Un callback que falla o que corre antes de que el diálogo esté armado lo dejaría abierto y wait_window
+    esperaría para siempre (en CI, más lento, colgó el job entero). Por eso: se espera a que el diálogo
+    esté completo (aparece su botón "Guardar"), el diálogo se cierra siempre y un cierre de seguridad
+    lo destruye aunque algo falle.
+    """
+    visto = {}
+
+    def _cerrar():
+        for w in ui.root.winfo_children():
+            if isinstance(w, tk.Toplevel):
+                w.destroy()
+
+    def _inspeccionar(intento=0):
+        try:
+            dialogo = next((w for w in ui.root.winfo_children() if isinstance(w, tk.Toplevel)), None)
+            botones = {w.cget("text"): w for w in _todos(dialogo) if isinstance(w, tk.Button)} if dialogo else {}
+            if "Guardar" not in botones or "Buscar actualizaciones" not in botones:
+                if intento < 100:  # hasta ~10 s a que termine de armarse
+                    ui.root.after(100, _inspeccionar, intento + 1)
+                    return
+                visto["error"] = "el diálogo de Ajustes no terminó de armarse"
+                return
+            boton = botones["Buscar actualizaciones"]
+            visto["estado"] = str(boton.cget("state"))
+            visto["textos"] = [w.cget("text") for w in _todos(dialogo) if isinstance(w, tk.Label)]
+            boton.invoke()
+        except Exception as exc:  # se reporta desde el test; el cierre va en el finally
+            visto["error"] = repr(exc)
+        finally:
+            if "error" in visto or "estado" in visto:
+                _cerrar()
+
+    ui.root.after(100, _inspeccionar)
+    seguridad = ui.root.after(20000, _cerrar)  # red de seguridad: nunca más un wait_window eterno
+    ui._open_settings_dialog()
+    ui.root.after_cancel(seguridad)
+    assert "error" not in visto, visto.get("error")
+    return visto
+
+
+def test_en_desarrollo_buscar_actualizaciones_esta_deshabilitado_y_no_consulta(ui, monkeypatch):
+    monkeypatch.setattr(selector_ui, "app_instalada", lambda: False)
+    consultas = []
+    monkeypatch.setattr(updater, "comprobar", lambda *a, **k: consultas.append(1))
+    visto = _boton_buscar_de_ajustes(ui)
+    assert visto["estado"] == "disabled"
+    assert "Solo disponible en la app instalada." in visto["textos"]
+    assert consultas == []
+
+
+def test_en_la_app_instalada_buscar_actualizaciones_esta_habilitado(ui, monkeypatch):
+    monkeypatch.setattr(selector_ui, "app_instalada", lambda: True)
+    monkeypatch.setattr(updater, "comprobar", lambda *a, **k: _nueva())
+    visto = _boton_buscar_de_ajustes(ui)
+    assert visto["estado"] == "normal"
+    assert "Solo disponible en la app instalada." not in visto["textos"]
+
+
+# --- Comprobación automática al arrancar: solo en la app instalada ----------------------------------------------
+
+def _consultas_al_arrancar(ui, monkeypatch, instalada):
+    consultas = []
+    monkeypatch.setattr(selector_ui, "app_instalada", lambda: instalada)
+    monkeypatch.setattr(updater, "comprobar_al_arrancar", lambda *a, **k: consultas.append(1))
+    ui._iniciar_comprobacion_arranque()
+    # El hilo de la consulta es un daemon y no necesita el bucle de Tk: se espera sin `update()`, que podría
+    # disparar temporizadores de la ventana (y abrir diálogos modales que nadie cierra).
+    for _ in range(40):
+        if consultas:
+            break
+        time.sleep(0.05)
+    return consultas
+
+
+def test_en_desarrollo_no_se_consulta_github_al_arrancar(ui, monkeypatch):
+    assert _consultas_al_arrancar(ui, monkeypatch, instalada=False) == []
+    assert ui._comprobacion_lista and ui._resultado_arranque is None
+
+
+def test_en_la_app_instalada_si_se_consulta_al_arrancar(ui, monkeypatch):
+    assert _consultas_al_arrancar(ui, monkeypatch, instalada=True) == [1]

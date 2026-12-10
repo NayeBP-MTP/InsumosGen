@@ -51,6 +51,8 @@ AGENCIAS_SEED = [
      None, None, None, None, None, None, None),
     ("Tijuana 113",         "2093000000113", "2093020082562", "Agente123$",       "E",
      None, None, None, None, None, None, None),
+    ("Querétaro 001",       "2053000000001", "2053000010001", "Agente123$",       "Y",
+     None, None, None, None, None, None, None),
 ]
 
 METODOS_ENTREGA_SEED = [
